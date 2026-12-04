@@ -19,6 +19,14 @@ Para preparar a hospedagem prevista na Hostinger, consulte [Implantação na Hos
 python -m pytest -q
 ```
 
+Os testes da plataforma integrada (`src/platform`) ficam em `tests/platform`. Eles ligam o cadastro público somente durante cada teste; a aplicação continua com ele desligado por padrão. Os demais testes em `tests/` cobrem o portal Flask legado e o módulo PLD/FT.
+
+Backup e restauração do SQLite da plataforma, sempre para um arquivo novo e com verificação de integridade:
+
+```bash
+python scripts/pilot_backup.py backup platform.db backup.db
+```
+
 Teste opcional do comportamento da interface (Node.js e Python no PATH):
 
 ```bash
