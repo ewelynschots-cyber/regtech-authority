@@ -1,10 +1,12 @@
 # Acesso e isolamento por organização
 
+> **Referência do portal Flask legado.** As sessões, perfis e comandos descritos abaixo não correspondem ao login da aplicação integrada servida por `asgi:app`. Para publicação e acesso inicial da aplicação atual, siga [Implantação na Hostinger](hostinger.md) e [Plataforma integrada](platform-unification.md).
+
 ## Comportamento desta mudança
 
 A aplicação exige login para o portal e para as APIs de negócio. Sessões duram uma hora e são mantidas no servidor; o cookie usa HttpOnly, SameSite=Strict e Secure por padrão. O token de sessão é aleatório e somente seu SHA-256 é persistido. Cada escrita exige também um token CSRF da sessão, mantido apenas na memória da página. Login só recebe JSON e recusa Origin diferente do domínio configurado. Logout revoga a sessão; alteração de perfil ou situação de uma conta revoga todas as sessões dessa conta.
 
-Não há cadastro público de organizações nem senha inicial no código. No Render gratuito, o administrador pode ser provisionado por configurações privadas na inicialização, conforme [procedimento sem Shell](render-free.md). O provisionamento também pode ser feito explicitamente pelo terminal do servidor:
+Não há cadastro público de organizações nem senha inicial no código. Na aplicação integrada, o primeiro administrador é provisionado por configurações privadas na inicialização, conforme [guia de hospedagem Hostinger](hostinger.md). O fluxo antigo abaixo é exclusivo do portal Flask legado e não se aplica ao entrypoint `asgi:app`:
 
 ```sh
 python -m flask --app wsgi create-organization --organization 'Nome da organização' --name 'Nome do administrador' --email 'admin@exemplo.com'

@@ -1,5 +1,7 @@
 # Automação · primeira camada
 
+> **Referência complementar.** Os comandos e instruções WSGI desta página referem-se ao portal Flask legado. A aplicação integrada usa `asgi:app`; limites e orientação de publicação estão em [Plataforma integrada](platform-unification.md) e [Implantação na Hostinger](hostinger.md).
+
 ## Disponível
 
 1. Validação da numeração CNJ (20 dígitos e módulo 97), formatação e identificação automática de TJs estaduais, TRFs e TRTs. Outros segmentos são informados como ainda não suportados.

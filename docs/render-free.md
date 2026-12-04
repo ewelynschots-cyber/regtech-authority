@@ -1,4 +1,10 @@
-# Validação no Render gratuito e transferência futura
+# Arquivo legado — orientação de Render não aplicável
+
+Este documento descreve uma proposta anterior para o Render e o portal Flask legado. Não siga estas instruções para publicar a plataforma integrada. A hospedagem prevista é Hostinger VPS com Docker; consulte [Implantação na Hostinger](hostinger.md). Nenhum serviço Render foi contratado ou deve ser criado.
+
+---
+
+## Conteúdo histórico (não usar para a aplicação integrada)
 
 ## Caminho de implantação
 

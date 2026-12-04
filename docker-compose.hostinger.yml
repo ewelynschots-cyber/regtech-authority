@@ -1,0 +1,39 @@
+services:
+  regtech:
+    build: .
+    restart: unless-stopped
+    environment:
+      PORT: "8000"
+      PLATFORM_DATABASE_URL: sqlite:////data/platform.db
+      PLATFORM_ALLOW_PUBLIC_REGISTRATION: "0"
+      PLATFORM_INITIAL_ADMIN_EMAIL: ${PLATFORM_INITIAL_ADMIN_EMAIL:?Configure o e-mail do administrador}
+      PLATFORM_INITIAL_ADMIN_NAME: ${PLATFORM_INITIAL_ADMIN_NAME:?Configure o nome do administrador}
+      PLATFORM_INITIAL_ORGANIZATION: ${PLATFORM_INITIAL_ORGANIZATION:?Configure o nome da organização}
+      PLATFORM_INITIAL_ADMIN_SALT: ${PLATFORM_INITIAL_ADMIN_SALT:?Gere o salt localmente}
+      PLATFORM_INITIAL_ADMIN_PASSWORD_HASH: ${PLATFORM_INITIAL_ADMIN_PASSWORD_HASH:?Gere o hash localmente}
+      # Opcional. Sem chave, consultas DataJud ficam registradas como não configuradas.
+      DATAJUD_API_KEY: ${DATAJUD_API_KEY:-}
+    volumes:
+      - platform_data:/data
+    networks:
+      - traefik-proxy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.regtech.rule=Host(`${PLATFORM_DOMAIN}`)
+      - traefik.http.routers.regtech.entrypoints=websecure
+      - traefik.http.routers.regtech.tls=true
+      - traefik.http.routers.regtech.tls.certresolver=letsencrypt
+      - traefik.http.services.regtech.loadbalancer.server.port=8000
+
+volumes:
+  platform_data:
+
+networks:
+  traefik-proxy:
+    external: true
