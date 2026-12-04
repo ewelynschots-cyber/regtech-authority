@@ -1,5 +1,7 @@
 # Módulos financeiros · versão 1.0.0
 
+> **Referência do portal Flask legado.** Os comandos `flask`, endpoints e tabelas descritos nesta página pertencem à versão anterior. A interface financeira integrada é servida por `asgi:app`; consulte [Plataforma integrada](platform-unification.md) para o entrypoint e cobertura atual.
+
 ## Escopo entregue
 
 Portal em `/` com módulos FIDC e CDB, histórico paginado, revisão individual de alertas e exportação JSON. As análises são determinísticas sobre dados importados ou preenchidos. Não existem nesta versão conectores automáticos para CVM, BCB, registradoras ou instituições financeiras. Login, perfis e isolamento estão implementados na [camada de acesso](access-control.md).
