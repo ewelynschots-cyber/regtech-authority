@@ -23,6 +23,7 @@ from src.platform.diligence_routes import register_diligence_routes
 from src.platform.financial_routes import register_financial_routes
 from src.platform.antifraud_routes import register_antifraud_routes
 from src.platform.aml_routes import register_aml_routes
+from src.platform.credit_routes import register_credit_routes
 from src.platform.capital import CapitalInput, CapitalReview, analyze_capital
 from src.platform.dre import DREInput, CSVInput, analyze, parse_csv, template_csv
 from src.platform.dfp_dre import DFPConfirmation, analyze_dfp, VERSION as DFP_VERSION
@@ -45,7 +46,7 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def create_app(database_url=None, provider=None, demo=False):
+def create_app(database_url=None, provider=None, demo=False, process_source=None):
     configured_database_url = (database_url or os.getenv("PLATFORM_DATABASE_URL") or
                                os.getenv("PILOT_DATABASE_URL") or os.getenv("DATABASE_URL"))
     if not configured_database_url and os.getenv("PORT"):
@@ -447,4 +448,5 @@ def create_app(database_url=None, provider=None, demo=False):
     register_antifraud_routes(app, engine, current_user, owned, event, uid, now, demo)
     register_financial_routes(app, engine, current_user, owned, event, uid, now, demo)
     register_aml_routes(app, engine, current_user, owned, event, uid, now, demo)
+    register_credit_routes(app, engine, current_user, owned, event, uid, now, demo, process_source)
     return app

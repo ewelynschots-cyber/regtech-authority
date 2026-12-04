@@ -38,9 +38,9 @@ Esse teste inicia um servidor local temporário, usa banco isolado e verifica o 
 
 Veja [a documentação dos módulos financeiros](docs/financial-modules.md) para os contratos da API, exemplos, regras, fontes oficiais e limites do processamento.
 
-O módulo de [Precatórios e Direitos Creditórios](docs/credit-rights.md) inclui cadeia de cessões, diligência documental e cenários econômicos com premissas explícitas.
+O módulo de [Precatórios e Direitos Creditórios](docs/credit-rights.md) inclui cadeia de cessões, diligência documental e cenários econômicos com premissas explícitas. Na plataforma integrada, ele fica na seção Direitos creditórios do dossiê, com consulta e reconsulta DataJud: veja [Direitos creditórios e processos](docs/credits-and-processes.md).
 
-A [primeira camada de automação](docs/automation.md) integra metadados públicos do DataJud, preenchimento assistido do tribunal e checklist de diligência CSV. A disponibilidade da consulta depende da fonte oficial e da chave configurada.
+No portal Flask legado, a [primeira camada de automação](docs/automation.md) integra metadados públicos do DataJud, preenchimento assistido do tribunal e checklist de diligência CSV. A disponibilidade da consulta depende da fonte oficial e da chave configurada.
 
 O módulo [PLD/FT — monitoramento e comunicação ao COAF](docs/aml-monitoring.md) recebe clientes e operações por CSV ou API, aplica regras explicáveis, organiza casos e gera rascunho de comunicação para envio manual no Siscoaf.
 

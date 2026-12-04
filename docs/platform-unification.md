@@ -10,7 +10,7 @@ O serviço desta pasta inicia `asgi:app`, definido em `asgi.py`, que carrega `sr
 - análises de DRE e histórico de capital;
 - triagem documental antifraude na contratação;
 - análise de lastro de recebíveis/FIDC e risco do emissor/CDB, com consultas financeiras públicas disponíveis no fluxo;
-- análise de direitos creditórios e processos públicos DataJud;
+- análise de direitos creditórios (precatórios, créditos judiciais e contratuais), consulta a metadados públicos do DataJud e reconsulta agendada de processos — ver [Direitos creditórios e processos](credits-and-processes.md);
 - revisões humanas, evidências, hashes e trilha de eventos.
 
 Após abrir uma empresa, a navegação fixa permite saltar para as áreas do mesmo dossiê. A autenticação e a autorização são compartilhadas pela aplicação integrada.
@@ -25,7 +25,7 @@ O antigo portal Flask foi mantido em `src/app.py`, mas deixou de ser o entrypoin
 
 ## Cobertura e limites
 
-Unificar as telas não transforma recursos declarativos ou parciais em automações completas. A triagem PEP compara candidatos contra uma base fornecida/importada; não atualiza bases por conta própria. A análise de endereços compara perfis registrados na mesma organização. O módulo de créditos consulta metadados públicos do DataJud, sem obter automaticamente saldo, titularidade ou cessões. As análises de FIDC/CDB dependem de documentos, dados declarados e fontes compatíveis disponíveis no fluxo.
+Unificar as telas não transforma recursos declarativos ou parciais em automações completas. A triagem PEP compara candidatos contra uma base fornecida/importada; não atualiza bases por conta própria. A análise de endereços compara perfis registrados na mesma organização. O módulo de créditos consulta metadados públicos do DataJud e compara reconsultas, sem obter automaticamente saldo, titularidade ou cessões. Esse módulo foi trazido do portal legado para a plataforma integrada em 04/12/2026; antes disso só existia no portal Flask, que não é iniciado. As análises de FIDC/CDB dependem de documentos, dados declarados e fontes compatíveis disponíveis no fluxo.
 
 A publicação prevista é em VPS Hostinger com Docker, conforme [guia de implantação](hostinger.md). A publicação não começou. O piloto integrado ainda provisiona somente o primeiro administrador e não oferece gestão de usuários para a equipe; esse ponto precisa ser resolvido antes da abertura aos demais usuários.
 
@@ -49,6 +49,8 @@ Assinatura digital de dossiês, validação universal de precisão, sanções/li
 | Perícia digital ampliada | Não integrada | O módulo complementar de perícia web não faz parte da aplicação integrada servida pelo entrypoint atual. |
 | FIDC — lastro e recebíveis | Em validação | Importação de carteira, regras de duplicidade/divergência, evidências e revisão humana; não certifica existência ou exigibilidade do crédito. |
 | CDB — emissor e captação | Em validação | Comparação de ofertas declaradas, fontes financeiras disponíveis e exposição/FGC condicionados às entradas conferidas. Não prevê insolvência. |
+| Precatórios e direitos creditórios | Em validação | Pendências documentais, cadeia nominal de cessões e cenários informados pelo analista; consulta DataJud vinculável. Não certifica titularidade, saldo ou exigibilidade. |
+| Monitoramento processual | Em validação | Reconsulta agendada no servidor, histórico preservado e comparação com a consulta conclusiva anterior. Depende de chave DataJud e do agendador; não envia avisos externos. |
 
 O site institucional deve apresentar esses estados explicitamente e evitar descrições que sugiram cobertura geral, validação automática ou assinatura digital quando o piloto não oferece esses recursos.
 

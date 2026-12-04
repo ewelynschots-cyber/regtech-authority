@@ -25,6 +25,14 @@ O arquivo [`docker-compose.hostinger.yml`](../docker-compose.hostinger.yml) prep
 
 O compose define `PLATFORM_DATABASE_URL=sqlite:////data/platform.db` e monta `/data` no volume persistente. A aplicação recusa iniciar em um serviço com `PORT` definido se nenhuma URL de banco explícita estiver configurada, evitando cair silenciosamente num SQLite relativo e descartável.
 
+Para as reconsultas processuais, configure `DATAJUD_API_KEY` nas variáveis privadas do projeto e agende no VPS, por exemplo a cada 15 minutos via cron, a execução dentro do container:
+
+```sh
+docker compose -f docker-compose.hostinger.yml exec -T regtech python scripts/run_process_rechecks.py --limit 20
+```
+
+O script usa o mesmo banco e a mesma chave da aplicação. Ver [Direitos creditórios e processos](credits-and-processes.md).
+
 Depois de validar domínio, TLS, acesso administrativo, backup/restauração e comportamento do banco, publique primeiro com dados fictícios. Confirme `/health`, login, criação de dossiê, carregamento dos módulos, anexação/download de PDF e recuperação após reinício. Faça a transferência de dados reais apenas por um procedimento separado e verificado.
 
 Este guia e o compose são preparação local. Nenhuma conta, DNS, VPS, configuração Hostinger ou serviço externo foi alterado.

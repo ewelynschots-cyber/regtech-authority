@@ -206,3 +206,31 @@ aml_case_events = Table('pilot_aml_case_events', metadata,
     Column('case_id', String, nullable=False, index=True), Column('user_id', String, nullable=False),
     Column('created_at', String, nullable=False), Column('action', String, nullable=False),
     Column('input_json', Text, nullable=False), Column('evidence_sha256', String, nullable=False))
+
+# Direitos creditórios e processos públicos. Relatórios congelam entradas, consultas
+# vinculadas e resultado; revisões de alertas formam uma cadeia de hashes.
+credit_reports = Table('pilot_credit_reports', metadata,
+    Column('id', String, primary_key=True), Column('tenant_id', String, nullable=False, index=True),
+    Column('company_id', String, nullable=False, index=True), Column('created_by', String, nullable=False),
+    Column('created_at', String, nullable=False), Column('name', String, nullable=False),
+    Column('input_json', Text, nullable=False), Column('assessment_json', Text, nullable=False),
+    Column('evidence_sha256', String, nullable=False))
+credit_alert_events = Table('pilot_credit_alert_events', metadata,
+    Column('id', String, primary_key=True), Column('tenant_id', String, nullable=False, index=True),
+    Column('report_id', String, nullable=False, index=True), Column('revision', Integer, nullable=False),
+    Column('user_id', String, nullable=False), Column('created_at', String, nullable=False),
+    Column('input_json', Text, nullable=False), Column('evidence_sha256', String, nullable=False),
+    UniqueConstraint('report_id', 'revision'))
+process_lookups = Table('pilot_process_lookups', metadata,
+    Column('id', String, primary_key=True), Column('tenant_id', String, nullable=False, index=True),
+    Column('company_id', String, nullable=False, index=True), Column('process_number', String, nullable=False, index=True),
+    Column('origin', String, nullable=False), Column('created_by', String, nullable=False),
+    Column('created_at', String, nullable=False), Column('status', String, nullable=False),
+    Column('input_json', Text, nullable=False), Column('evidence_sha256', String, nullable=False))
+process_monitors = Table('pilot_process_monitors', metadata,
+    Column('id', String, primary_key=True), Column('tenant_id', String, nullable=False, index=True),
+    Column('company_id', String, nullable=False, index=True), Column('process_number', String, nullable=False),
+    Column('enabled', Integer, nullable=False), Column('next_check', String, nullable=False, index=True),
+    Column('last_lookup_id', String), Column('created_by', String, nullable=False),
+    Column('created_at', String, nullable=False),
+    UniqueConstraint('tenant_id', 'company_id', 'process_number'))
