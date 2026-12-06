@@ -24,6 +24,7 @@ from src.platform.financial_routes import register_financial_routes
 from src.platform.antifraud_routes import register_antifraud_routes
 from src.platform.aml_routes import register_aml_routes
 from src.platform.credit_routes import register_credit_routes
+from src.platform.dossier import register_dossier_routes
 from src.platform.capital import CapitalInput, CapitalReview, analyze_capital
 from src.platform.dre import DREInput, CSVInput, analyze, parse_csv, template_csv
 from src.platform.dfp_dre import DFPConfirmation, analyze_dfp, VERSION as DFP_VERSION
@@ -449,4 +450,5 @@ def create_app(database_url=None, provider=None, demo=False, process_source=None
     register_financial_routes(app, engine, current_user, owned, event, uid, now, demo)
     register_aml_routes(app, engine, current_user, owned, event, uid, now, demo)
     register_credit_routes(app, engine, current_user, owned, event, uid, now, demo, process_source)
+    register_dossier_routes(app, engine, current_user, owned, event, uid, now)
     return app
