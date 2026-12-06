@@ -1,4 +1,4 @@
-from sqlalchemy import LargeBinary, Column, Integer, MetaData, String, Table, Text, UniqueConstraint, create_engine, inspect, text
+from sqlalchemy import LargeBinary, Column, Integer, MetaData, String, Table, Text, UniqueConstraint, create_engine
 from sqlalchemy.pool import StaticPool
 
 metadata = MetaData()
@@ -79,6 +79,10 @@ document_extractions = Table("pilot_document_extractions", metadata,
 
 def make_engine(url):
     options = {}
+    if url.startswith("postgres://"):  # formato usado por alguns provedores; o SQLAlchemy exige postgresql://
+        url = "postgresql://" + url[len("postgres://"):]
+    if url.startswith("postgresql"):
+        options["pool_pre_ping"] = True
     if url.startswith("sqlite"):
         options["connect_args"] = {"check_same_thread": False}
         if url in ("sqlite://", "sqlite:///:memory:"):
@@ -240,13 +244,3 @@ process_monitors = Table('pilot_process_monitors', metadata,
 
 
 ROLES = ("admin", "analyst", "viewer")
-USER_COLUMNS = {"role": "VARCHAR NOT NULL DEFAULT 'admin'", "active": "INTEGER NOT NULL DEFAULT 1"}
-
-
-def upgrade_schema(engine):
-    """Acrescenta colunas novas a bancos criados antes delas; não altera nem apaga dados."""
-    with engine.begin() as connection:
-        existing = {column["name"] for column in inspect(connection).get_columns(users.name)}
-        for name, ddl in USER_COLUMNS.items():
-            if name not in existing:
-                connection.execute(text(f"ALTER TABLE {users.name} ADD COLUMN {name} {ddl}"))

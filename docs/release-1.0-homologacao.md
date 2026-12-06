@@ -2,13 +2,14 @@
 
 Base: plataforma FastAPI (`asgi:app` → `src/platform`), branch `release/platform-1.0`.
 Critérios: `docs/release-1.0-freeze.md` da candidata (congelamento de 17/11/2026).
-Registro iniciado em 06/12/2026; atualizado em 06/12/2026 (dossiê consolidado; perfis de usuário). **Estado: não homologado.** A publicação depende do critério 8.
+Registro iniciado em 06/12/2026; atualizado em 06/12/2026 (dossiê consolidado; perfis de usuário; critério 7). **Estado: não homologado.** A publicação depende do critério 8.
 
 ## Execução dos testes (06/12/2026)
 
 | Suíte | Comando | Resultado |
 |---|---|---|
-| Python (plataforma + legado) | `pytest -q` com venv de `requirements-dev.txt` | 376 aprovados, 0 falhas |
+| Python (plataforma + legado) | `pytest -q` com venv de `requirements-dev.txt` | 384 aprovados, 1 ignorado (restauração PostgreSQL, sem servidor configurado), 0 falhas |
+| Plataforma em PostgreSQL 15 | `PLATFORM_TEST_POSTGRES_URL=... PG_BIN=... pytest -q tests/platform tests/test_aml.py` | 192 aprovados, 0 falhas |
 | Piloto (raiz `tests/`) contra `src.platform` | `PLATFORM_ALLOW_PUBLIC_REGISTRATION=1 PYTHONPATH=deploy/regtech-platform pytest -q tests` | 87 aprovados |
 | Interface (jsdom) | `PYTHON=<venv>/bin/python npm run test:ui` | 2/2 aprovados |
 
@@ -25,7 +26,7 @@ Observação: `tests/ui_server.py` sobe o app Flask legado; os testes de interfa
 | 4 | PGFN, MEDIADOR, CJPG, JUS.BR, CENSEC | **Não atendido** | Nenhuma das cinco fontes está integrada (nem no legado, nem na candidata). Exige confirmar o acesso permitido de cada uma; até lá, o dossiê consolidado já as declara como “não integrada nesta versão”. |
 | 5 | Monitoramento processual | Atendido em testes | Reconsultas, histórico, falhas e alertas com DataJud simulado (`test_datajud.py`, `test_pdf_monitor.py`); execução via `scripts/run_process_rechecks.py`. **Nunca testado contra o DataJud real (sem chave).** |
 | 6 | Inteligência patrimonial | **Não atendido** | Módulo inexistente. Nenhuma referência ao SNIPER (correto). |
-| 7 | Segurança, privacidade, limites, regressão, recuperação | Parcial | Cabeçalhos `no-store`/`nosniff`/`DENY`; limites de upload (20 MB documentos, 5 MB CSV PLD/FT, lotes); política de privacidade; backup/restauração SQLite em `scripts/pilot_backup.py`. Limite de tentativas de login com IP real atrás do Traefik (`FORWARDED_ALLOW_IPS` na Hostinger). Falta: PostgreSQL/migrações e testes de regressão de segurança da candidata (ainda não portados); teste de restauração em ambiente de produção. |
+| 7 | Segurança, privacidade, limites, regressão, recuperação | Atendido em testes | Cabeçalhos `no-store`/`nosniff`/`DENY`/`no-referrer`; limite global de corpo das requisições (21 MiB, `src/platform/limits.py`) além dos limites por rota; limite de tentativas de login com IP real atrás do Traefik; política de privacidade; varreduras de regressão de segurança em `tests/platform/test_security_regression.py` (credenciais exigidas em toda rota, IDs alheios/inexistentes nunca respondem 200 nem 500, ausência de agendador HTTP, cadastro público desligado); PostgreSQL suportado e migrações versionadas com trava (`src/platform/migrations.py`; suíte inteira aprovada também em PostgreSQL 15); backup/restauração de ponta a ponta em SQLite e PostgreSQL (`tests/platform/test_restore.py`, `docs/banco-e-recuperacao.md`). **Não verificado:** restauração no servidor de produção, retenção e cópia externa dos backups, teste dinâmico de intrusão independente. |
 | 8 | Homologação documentada e autorização expressa | Pendente | Este documento. Sem autorização de publicação. |
 
 ## Outras pendências conhecidas

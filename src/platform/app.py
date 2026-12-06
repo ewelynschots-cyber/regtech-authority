@@ -27,6 +27,8 @@ from src.platform.credit_routes import register_credit_routes
 from src.platform.dossier import register_dossier_routes
 from src.platform.users import authorize, register_user_routes
 from src.platform.login_limit import LoginLimiter
+from src.platform.migrations import migrate
+from src.platform.limits import RequestSizeLimit
 from src.platform.capital import CapitalInput, CapitalReview, analyze_capital
 from src.platform.dre import DREInput, CSVInput, analyze, parse_csv, template_csv
 from src.platform.dfp_dre import DFPConfirmation, analyze_dfp, VERSION as DFP_VERSION
@@ -64,8 +66,7 @@ def create_app(database_url=None, provider=None, demo=False, process_source=None
 
     @asynccontextmanager
     async def lifespan(app):
-        db.metadata.create_all(engine)
-        db.upgrade_schema(engine)
+        migrate(engine)
         provision_initial_admin(engine)
         yield
         engine.dispose()
@@ -73,6 +74,7 @@ def create_app(database_url=None, provider=None, demo=False, process_source=None
     app = FastAPI(title="RegTech Authority — Piloto cadastral", version="0.2.0", lifespan=lifespan)
     app.state.engine = engine
     limiter = app.state.login_limiter = LoginLimiter(engine)
+    app.add_middleware(RequestSizeLimit)
     bearer = HTTPBearer()
 
     @app.middleware("http")
