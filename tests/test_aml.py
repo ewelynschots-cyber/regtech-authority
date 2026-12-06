@@ -227,3 +227,58 @@ def test_profile_change_via_reimport_creates_version_and_alert(client):
     detail = client.get("/api/aml/clients/C1").json()
     assert [v["version"] for v in detail["versions"]] == [1, 2]
     assert client.get("/api/aml/clients?q=Ficticia").json()[0]["open_alerts"] == 1
+
+
+def test_tenant_isolation_across_aml_endpoints(client):
+    """Outra organização não lê, altera nem integra dados PLD/FT alheios, nem com a chave de API própria."""
+    client.post("/api/aml/profile", json={"legal_name": "Credito Ficticio Ltda", "cnpj": CNPJ, "segment": "esc",
+                                          "supervisor": "undefined", "siscoaf_registered": True,
+                                          "regulation_reference": "Norma setorial informada pela organização"})
+    client.post("/api/aml/import/clients", json={"csv": aml.CLIENT_TEMPLATE +
+                                                 f"C1;PF;Pessoa Ficticia Um;{CPF};2000,00;baixo;nao;;\n"})
+    own_key = client.post("/api/aml/api-keys", json={"name": "Integração A"}).json()
+    r = TestClient(client.app).post("/api/integration/v1/operations", headers={"X-API-Key": own_key["api_key"]},
+                                    json={"operations": [op(1, kind="disbursement", amount="10000.00", contract_id="K1"),
+                                                         op(2, kind="repayment", amount="9000.00", contract_id="K1",
+                                                            counterparty_document=CPF_OTHER,
+                                                            counterparty_name="Terceiro")]})
+    assert r.status_code == 201, r.text
+    client.post("/api/aml/lists", json={"label": "Lista A", "list_type": "restricted_internal", "reference": "Interna",
+                                        "data_date": date.today().isoformat(),
+                                        "content": aml.LIST_TEMPLATE + f"Terceiro;{CPF_OTHER};Fraude;R1\n"})
+    alerts = client.get("/api/aml/alerts?status=all").json()
+    assert alerts, "cenário precisa gerar alerta"
+    case = client.post("/api/aml/cases", json={"alert_ids": [alerts[0]["id"]]}).json()
+
+    other = TestClient(client.app)
+    token = other.post("/api/auth/register", json={"email": "iso@exemplo.test", "password": "senha-forte-789",
+                                                   "organization": "Outra"}).json()["access_token"]
+    other.headers["Authorization"] = "Bearer " + token
+
+    assert other.get("/api/aml/profile").json()["profile"] is None
+    assert other.get("/api/aml/clients").json() == []
+    assert other.get("/api/aml/clients/C1").status_code == 404
+    assert other.get("/api/aml/batches").json() == []
+    assert other.get("/api/aml/lists").json() == []
+    assert other.get("/api/aml/api-keys").json() == []
+    assert other.post(f"/api/aml/api-keys/{own_key['id']}/revoke").status_code == 404
+    assert other.get("/api/aml/cases").json() == []
+    for alert in alerts:
+        assert other.get(f"/api/aml/alerts/{alert['id']}").status_code == 404
+        assert other.post(f"/api/aml/alerts/{alert['id']}/dismiss",
+                          json={"rationale": "Tentativa de encerrar alerta alheio."}).status_code == 404
+    assert other.post("/api/aml/cases", json={"alert_ids": [alerts[0]["id"]]}).status_code in (404, 409, 422)
+    assert other.post(f"/api/aml/cases/{case['id']}/events",
+                      json={"action": "comment", "rationale": "Tentativa alheia."}).status_code in (404, 422)
+    assert other.get(f"/api/aml/cases/{case['id']}/communication").status_code == 404
+    assert other.get(f"/api/aml/cases/{case['id']}/communication.txt").status_code == 404
+
+    # Chave de outra organização grava só no próprio tenant: cliente C1 da organização A não existe para ela.
+    other_key = other.post("/api/aml/api-keys", json={"name": "Integração B"}).json()["api_key"]
+    r = TestClient(client.app).post("/api/integration/v1/operations", headers={"X-API-Key": other_key},
+                                    json={"operations": [op(5, amount="1.00")]})
+    assert r.status_code == 422
+    assert other.post("/api/aml/monitoring/run").json().get("alerts_created", 0) == 0
+    # Organização A intacta.
+    assert client.get(f"/api/aml/cases/{case['id']}").status_code == 200
+    assert len(client.get("/api/aml/alerts?status=all").json()) == len(alerts)

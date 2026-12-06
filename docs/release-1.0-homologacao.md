@@ -1,0 +1,34 @@
+# RegTech Authority 1.0 — Homologação da plataforma integrada
+
+Base: plataforma FastAPI (`asgi:app` → `src/platform`), branch `release/platform-1.0`.
+Critérios: `docs/release-1.0-freeze.md` da candidata (congelamento de 17/11/2026).
+Registro iniciado em 06/12/2026. **Estado: não homologado.** A publicação depende do critério 8.
+
+## Execução dos testes (06/12/2026)
+
+| Suíte | Comando | Resultado |
+|---|---|---|
+| Python (plataforma + legado) | `pytest -q` com venv de `requirements-dev.txt` | 357 aprovados, 0 falhas |
+| Interface (jsdom) | `PYTHON=<venv>/bin/python npm run test:ui` | 2/2 aprovados |
+
+Observação: `tests/ui_server.py` sobe o app Flask legado; os testes de interface cobrem os scripts
+`financial.js`/`diligence.js` compartilhados, não o `index.html` da plataforma servido pelo FastAPI.
+
+## Critérios bloqueantes
+
+| # | Critério | Situação | Evidência / pendência |
+|---|---|---|---|
+| 1 | Login, CSRF, perfis, isolamento | **Parcial** | Login/sessão com token Bearer em memória (sem cookie) → CSRF clássico não se aplica; cadastro público desligado por padrão; testes de isolamento em todos os módulos, incluindo `test_tenant_isolation_across_aml_endpoints` (novo). **Falta: perfis.** A plataforma tem um único usuário por organização, sem papéis (o Flask legado tinha admin/analista/leitor). |
+| 2 | KYC/KYB, FIDC, CDB, direitos creditórios | Atendido em testes | KYB via BrasilAPI com evidência; KYC de clientes no PLD/FT; FIDC/CDB/créditos em `tests/platform/test_credit_*`, `test_financial_risk.py`. Sem validação com dados reais de cliente. |
+| 3 | Dossiê consolidado | **Parcial** | Cada módulo grava SHA-256, data/hora, achados, limitações e exporta. **Falta: dossiê único por empresa** reunindo todos os módulos, com status de cada fonte. |
+| 4 | PGFN, MEDIADOR, CJPG, JUS.BR, CENSEC | **Não atendido** | Nenhuma das cinco fontes está integrada (nem no legado, nem na candidata). Exige confirmar o acesso permitido de cada uma; até lá, a interface deve indicar “não integrada”. |
+| 5 | Monitoramento processual | Atendido em testes | Reconsultas, histórico, falhas e alertas com DataJud simulado (`test_datajud.py`, `test_pdf_monitor.py`); execução via `scripts/run_process_rechecks.py`. **Nunca testado contra o DataJud real (sem chave).** |
+| 6 | Inteligência patrimonial | **Não atendido** | Módulo inexistente. Nenhuma referência ao SNIPER (correto). |
+| 7 | Segurança, privacidade, limites, regressão, recuperação | Parcial | Cabeçalhos `no-store`/`nosniff`/`DENY`; limites de upload (20 MB documentos, 5 MB CSV PLD/FT, lotes); política de privacidade; backup/restauração SQLite em `scripts/pilot_backup.py`. Falta: PostgreSQL/migrações e testes de regressão de segurança da candidata (ainda não portados); teste de restauração em ambiente de produção. |
+| 8 | Homologação documentada e autorização expressa | Pendente | Este documento. Sem autorização de publicação. |
+
+## Outras pendências conhecidas
+- PLD/FT: revisão jurídica das citações da Lei 9.613 (art. 10 e art. 11, II) no rascunho de comunicação.
+- Não divulgar integração com o ESCsystem; existe só a API genérica, sem teste com o fornecedor.
+- PR #7: ao ser mergeado, `render.yaml`/`Dockerfile` passam a usar `asgi:app` — relevante se o Render publica `main` automaticamente.
+- A candidata Flask (`tmp/candidata-comercial-1.0`, branch `candidate/regtech-1.0-commercial`) tem 2 commits locais não enviados.
