@@ -1,7 +1,7 @@
 name: Reconsultas processuais
+# Legado: chamava /api/automation/run-due do Flask, que a plataforma 1.0 não tem. As reconsultas
+# rodam por cron no servidor (scripts/run_process_rechecks.py). Agendamento desligado em 06/12/2026.
 on:
-  schedule:
-    - cron: '17,47 * * * *'
   workflow_dispatch:
 permissions:
   contents: read
