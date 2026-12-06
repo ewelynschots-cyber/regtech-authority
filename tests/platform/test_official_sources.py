@@ -1,5 +1,6 @@
 """Fontes oficiais do critério 4: PGFN (dados abertos importados) e consulta assistida das demais."""
 import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -233,3 +234,36 @@ def test_assisted_check_isolation(env):
     assert client.get(f'/api/companies/{company}/source-checks', headers=other).status_code == 404
     assert client.post(f'/api/companies/{company}/source-checks', headers=other,
                        json=check(result='indisponivel')).status_code == 404
+
+
+# Layout real conferido no arquivo FGTS 2026-T3 (21/10/2026): ';', Latin-1, UF_DEVEDOR, valor com ponto decimal.
+REAL_HEADER = ('CPF_CNPJ;TIPO_PESSOA;TIPO_DEVEDOR;NOME_DEVEDOR;UF_DEVEDOR;UNIDADE_RESPONSAVEL;ENTIDADE_RESPONSAVEL;'
+               'UNIDADE_INSCRICAO;NUMERO_INSCRICAO;TIPO_SITUACAO_INSCRICAO;SITUACAO_INSCRICAO;RECEITA_PRINCIPAL;'
+               'DATA_INSCRICAO;INDICADOR_AJUIZADO;VALOR_CONSOLIDADO')
+
+
+def real_row(doc, number, value):
+    return (f'{doc};Pessoa jurídica;Principal;EMPRESA FICTÍCIA LTDA;BA;BAHIA;PGFN;BAHIA;{number};Em cobrança;'
+            f'ENC PROTESTO;Contribuições FGTS;27/02/2023;NAO;{value}')
+
+
+def test_real_fgts_layout_is_read_correctly(env, tmp_path):
+    app, client, headers, company = env
+    branch = '00000000000353'
+    text = '\n'.join([REAL_HEADER, real_row(branch, 'FGBA202300001', '57555.30'),
+                      real_row('00.000.000/0001-91', 'FGBA202300002', '1062.91')]) + '\n'
+    path = tmp_path / 'Dados_abertos_FGTS.zip'
+    with zipfile.ZipFile(path, 'w') as archive:
+        archive.writestr('arquivo_lai_FGTS_1_202609.csv', text.encode('latin-1'))
+    pgfn.import_file(app.state.engine, path, quarter='2026-T3', system='FGTS',
+                     source_url='https://dadosabertos.pgfn.gov.br/2026_trimestre_03/Dados_abertos_FGTS.zip')
+    with app.state.engine.connect() as c:
+        stored = c.execute(pgfn.pgfn_debts.select()).mappings().first()['row_json']
+    assert json.loads(stored)[0]  # guardado em lista compacta, na ordem de FIELDS
+    result = client.post(f'/api/companies/{company}/pgfn', headers=headers).json()['result']
+    first, second = result['records']
+    assert first['cnpj'] == CNPJ and first['match'] == 'cnpj'  # CNPJ exato antes das filiais
+    assert second['cnpj'] == branch and second['match'] == 'raiz_cnpj'
+    assert first['uf'] == 'BA' and first['debtor'] == 'EMPRESA FICTÍCIA LTDA' and first['fgts_entity'] == 'PGFN'
+    assert first['amount'] == '1062.91' and second['amount'] == '57555.30'
+    assert result['totals_by_situation_type'] == {'Em cobrança': '58618.21'}

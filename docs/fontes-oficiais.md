@@ -39,9 +39,31 @@ Status de uma consulta:
 Limites: a base é trimestral e não substitui a certidão de regularidade fiscal (CND/CPEN). Ela inclui
 débitos parcelados, garantidos e suspensos, por isso confira a situação de cada inscrição.
 
-**Ainda não verificado:** nenhum ZIP real foi importado. O separador e a codificação foram
-deduzidos do dicionário de campos publicado pela PGFN. O importador aceita `;` ou `,` e UTF-8 ou
-Latin-1, mas a primeira importação real precisa ser conferida.
+### Validação com arquivo real (06/12/2026)
+
+Arquivo: `Dados_abertos_FGTS.zip` do trimestre 2026-T3 (18,5 MB, publicado em 21/10/2026, SHA-256
+`a011daf66131376f5d68271181e3179a25189633a1a4d79f31850740811b7356`). Ele contém 7 CSVs, somando 105 MB.
+
+- **Layout:** separador `;`, Latin-1 e 15 colunas. O valor consolidado usa ponto decimal (`52689.29`).
+  A UF vem na coluna `UF_DEVEDOR`, e não em `UF_UNIDADE_RESPONSAVEL`, como dizia o dicionário. O
+  importador foi corrigido para ler as duas, e um teste reproduz o layout real.
+- **Importação:** 552.079 linhas, das quais 549.458 de pessoa jurídica. Levou 11 s com 175 MB de
+  memória e deixou o banco SQLite com 226 MB. As inscrições passaram a ser guardadas em lista
+  compacta; no formato anterior o banco ficava com 396 MB.
+- **Consulta:** de 1 a 4 ms por CNPJ ou raiz, inclusive com 143 inscrições na mesma raiz. Isso exigiu
+  um índice composto (migração 5); sem ele, a consulta varria a base inteira e levava cerca de 125 ms.
+  As inscrições do CNPJ exato aparecem antes das de filiais.
+
+**Estimativa para as demais bases (não medida):**
+
+| Base | ZIP | Banco estimado | Importação estimada |
+|---|---|---|---|
+| Previdenciária | 78,6 MB | cerca de 1 GB | cerca de 1 min |
+| SIDA | 1,44 GB, 78 vezes o FGTS | 9 a 18 GB, conforme a proporção de pessoas jurídicas | 7 a 15 min |
+
+- **Disco:** a base SIDA exige reservar espaço no servidor.
+- **SQLite:** a importação roda numa única transação. No SQLite, isso bloqueia gravações da
+  aplicação enquanto dura, por isso importe a SIDA fora do horário de uso ou com PostgreSQL.
 
 ## Consulta assistida (MEDIADOR, CJPG, JUS.BR, CENSEC)
 

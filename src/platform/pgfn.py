@@ -20,7 +20,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from fastapi import Depends, HTTPException, Query
-from sqlalchemy import Column, Integer, String, Table, Text, func, select, update
+from sqlalchemy import Column, Index, Integer, String, Table, Text, func, select, update
 
 from src.platform import storage as db
 
@@ -33,10 +33,13 @@ SOURCE_PAGE = 'https://www.gov.br/pgfn/pt-br/assuntos/divida-ativa-da-uniao/tran
 LICENSE = 'Dados abertos da PGFN (licença indicada na página oficial)'
 MAX_ROWS_PER_LOOKUP = 500
 REQUIRED = {'CPF_CNPJ', 'TIPO_PESSOA', 'NOME_DEVEDOR', 'NUMERO_INSCRICAO', 'VALOR_CONSOLIDADO'}
+# Ordem fixa: cada inscrição é guardada como lista nesta ordem (metade do espaço de um objeto JSON).
+# Só acrescente campos ao final; nunca reordene nem remova. UF_DEVEDOR é o nome usado nos arquivos
+# reais (conferido no FGTS 2026-T3); UF_UNIDADE_RESPONSAVEL vem do dicionário de campos publicado.
 FIELDS = ('CPF_CNPJ', 'TIPO_PESSOA', 'TIPO_DEVEDOR', 'NOME_DEVEDOR', 'UF_UNIDADE_RESPONSAVEL',
           'UNIDADE_RESPONSAVEL', 'ENTIDADE_RESPONSAVEL', 'UNIDADE_INSCRICAO', 'NUMERO_INSCRICAO',
           'TIPO_SITUACAO_INSCRICAO', 'SITUACAO_INSCRICAO', 'RECEITA_PRINCIPAL', 'DATA_INSCRICAO',
-          'INDICADOR_AJUIZADO', 'VALOR_CONSOLIDADO')
+          'INDICADOR_AJUIZADO', 'VALOR_CONSOLIDADO', 'UF_DEVEDOR')
 
 pgfn_imports = Table('pilot_pgfn_imports', db.metadata,
     Column('id', String, primary_key=True), Column('quarter', String, nullable=False),
@@ -46,8 +49,11 @@ pgfn_imports = Table('pilot_pgfn_imports', db.metadata,
     Column('imported_at', String, nullable=False), Column('status', String, nullable=False, index=True))
 pgfn_debts = Table('pilot_pgfn_debts', db.metadata,
     Column('id', Integer, primary_key=True, autoincrement=True),
-    Column('import_id', String, nullable=False, index=True), Column('cnpj', String, nullable=False, index=True),
-    Column('cnpj_root', String, nullable=False, index=True), Column('row_json', Text, nullable=False))
+    Column('import_id', String, nullable=False, index=True), Column('cnpj', String, nullable=False),
+    Column('cnpj_root', String, nullable=False), Column('row_json', Text, nullable=False))
+# A consulta filtra pela raiz dentro das bases ativas. Com índices separados o SQLite escolhia o de
+# import_id (igual em todas as linhas de uma base) e varria a base inteira: ~125 ms no FGTS real.
+debts_by_root = Index('ix_pilot_pgfn_debts_root_import', pgfn_debts.c.cnpj_root, pgfn_debts.c.import_id)
 pgfn_lookups = Table('pilot_pgfn_lookups', db.metadata,
     Column('id', String, primary_key=True), Column('tenant_id', String, nullable=False, index=True),
     Column('company_id', String, nullable=False, index=True), Column('created_by', String, nullable=False),
@@ -117,7 +123,7 @@ def iter_company_rows(text_stream, name):
             row['VALOR_CONSOLIDADO'] = money(row['VALOR_CONSOLIDADO'])
         except ValueError as exc:
             raise ValueError(f'{name}, linha {line}: {exc}') from None
-        yield digits, {k: row.get(k, '') for k in FIELDS}
+        yield digits, [row.get(k, '') for k in FIELDS]
 
 
 def iter_file(path):
@@ -199,17 +205,22 @@ def lookup(c, cnpj):
     by_import = {i['id']: s for s, i in imports.items()}
     rows = c.execute(select(pgfn_debts.c.import_id, pgfn_debts.c.cnpj, pgfn_debts.c.row_json).where(
         pgfn_debts.c.cnpj_root == cnpj[:8], pgfn_debts.c.import_id.in_(list(by_import) or ['-']))
-        .order_by(pgfn_debts.c.cnpj, pgfn_debts.c.id).limit(MAX_ROWS_PER_LOOKUP + 1)).all()
+        .order_by(pgfn_debts.c.cnpj != cnpj, pgfn_debts.c.cnpj, pgfn_debts.c.id)  # CNPJ exato primeiro
+        .limit(MAX_ROWS_PER_LOOKUP + 1)).all()
     records = []
     for import_id, found_cnpj, raw in rows[:MAX_ROWS_PER_LOOKUP]:
         row = json.loads(raw)
+        if isinstance(row, list):
+            row = dict(zip(FIELDS, row))
+        row = {k: row.get(k, '') for k in FIELDS}
         records.append({'system': by_import[import_id], 'match': 'cnpj' if found_cnpj == cnpj else 'raiz_cnpj',
                         'cnpj': found_cnpj, 'debtor': row['NOME_DEVEDOR'], 'debtor_type': row['TIPO_DEVEDOR'],
                         'inscription': row['NUMERO_INSCRICAO'], 'situation_type': row['TIPO_SITUACAO_INSCRICAO'],
                         'situation': row['SITUACAO_INSCRICAO'], 'revenue': row['RECEITA_PRINCIPAL'],
                         'inscribed_on': row['DATA_INSCRICAO'], 'judicial': row['INDICADOR_AJUIZADO'],
                         'amount': row['VALOR_CONSOLIDADO'], 'responsible_unit': row['UNIDADE_RESPONSAVEL'],
-                        'uf': row['UF_UNIDADE_RESPONSAVEL'], 'fgts_entity': row['ENTIDADE_RESPONSAVEL']})
+                        'uf': row['UF_DEVEDOR'] or row['UF_UNIDADE_RESPONSAVEL'],
+                        'fgts_entity': row['ENTIDADE_RESPONSAVEL']})
     missing = sorted(set(SYSTEMS) - set(imports))
     if not imports:
         status = 'indisponivel'

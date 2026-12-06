@@ -44,7 +44,12 @@ def patrimonial_intelligence(connection):
         table.create(connection, checkfirst=True)
 
 
-REVISIONS = (baseline, user_roles, official_sources, patrimonial_intelligence)
+def pgfn_root_index(connection):
+    """Índice composto (raiz do CNPJ, base) para a consulta à PGFN em bases do tamanho real."""
+    pgfn.debts_by_root.create(connection, checkfirst=True)
+
+
+REVISIONS = (baseline, user_roles, official_sources, patrimonial_intelligence, pgfn_root_index)
 
 
 def migrate(engine):
