@@ -11,7 +11,7 @@ import secrets
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -64,7 +64,7 @@ def public(row):
             "active": bool(row["active"]), "organization": row["organization"]}
 
 
-def register_user_routes(app, engine, current_user, event, uid):
+def register_user_routes(app, engine, current_user, event, uid, limiter):
     @app.get("/users.js", include_in_schema=False)
     def users_script():
         return FileResponse(Path(__file__).with_name("users.js"), media_type="application/javascript")
@@ -74,8 +74,12 @@ def register_user_routes(app, engine, current_user, event, uid):
         return public(user)
 
     @app.post("/api/auth/password", status_code=204)
-    def change_password(data: PasswordChange, user=Depends(current_user)):
+    def change_password(data: PasswordChange, request: Request, user=Depends(current_user)):
+        # Sessão roubada não serve para testar senhas: falhas contam no mesmo limite do login.
+        address = limiter.address_of(request)
+        limiter.check(user["email"], address)
         if not secrets.compare_digest(password_hash(data.current_password, user["salt"]), user["password_hash"]):
+            limiter.failed(user["email"], address)
             raise HTTPException(403, "Senha atual incorreta.")
         if data.new_password == data.current_password:
             raise HTTPException(422, "A nova senha deve ser diferente da atual.")

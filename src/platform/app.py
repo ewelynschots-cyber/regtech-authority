@@ -26,6 +26,7 @@ from src.platform.aml_routes import register_aml_routes
 from src.platform.credit_routes import register_credit_routes
 from src.platform.dossier import register_dossier_routes
 from src.platform.users import authorize, register_user_routes
+from src.platform.login_limit import LoginLimiter
 from src.platform.capital import CapitalInput, CapitalReview, analyze_capital
 from src.platform.dre import DREInput, CSVInput, analyze, parse_csv, template_csv
 from src.platform.dfp_dre import DFPConfirmation, analyze_dfp, VERSION as DFP_VERSION
@@ -71,6 +72,7 @@ def create_app(database_url=None, provider=None, demo=False, process_source=None
 
     app = FastAPI(title="RegTech Authority — Piloto cadastral", version="0.2.0", lifespan=lifespan)
     app.state.engine = engine
+    limiter = app.state.login_limiter = LoginLimiter(engine)
     bearer = HTTPBearer()
 
     @app.middleware("http")
@@ -174,12 +176,17 @@ def create_app(database_url=None, provider=None, demo=False, process_source=None
         return result
 
     @app.post("/api/auth/login")
-    def login(data: Credentials):
-        with engine.begin() as connection:
+    def login(data: Credentials, request: Request):
+        address = limiter.address_of(request)
+        limiter.check(data.email, address)
+        with engine.connect() as connection:
             user = connection.execute(select(db.users).where(db.users.c.email == data.email)).mappings().first()
-            candidate = password_hash(data.password, user["salt"] if user else "invalid-user-salt")
-            if not user or not hmac.compare_digest(candidate, user["password_hash"]):
-                raise HTTPException(401, "E-mail ou senha inválidos.")
+        candidate = password_hash(data.password, user["salt"] if user else "invalid-user-salt")
+        if not user or not hmac.compare_digest(candidate, user["password_hash"]):
+            limiter.failed(data.email, address)
+            raise HTTPException(401, "E-mail ou senha inválidos.")
+        limiter.succeeded(data.email)
+        with engine.begin() as connection:
             if not user["active"]:
                 raise HTTPException(403, "Conta desativada. Procure o administrador da sua organização.")
             connection.execute(db.sessions.delete().where(db.sessions.c.expires_at <= int(time.time())))
@@ -459,5 +466,5 @@ def create_app(database_url=None, provider=None, demo=False, process_source=None
     register_aml_routes(app, engine, current_user, owned, event, uid, now, demo)
     register_credit_routes(app, engine, current_user, owned, event, uid, now, demo, process_source)
     register_dossier_routes(app, engine, current_user, owned, event, uid, now)
-    register_user_routes(app, engine, current_user, event, uid)
+    register_user_routes(app, engine, current_user, event, uid, limiter)
     return app

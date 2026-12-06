@@ -6,6 +6,9 @@ services:
       PORT: "8000"
       PLATFORM_DATABASE_URL: sqlite:////data/platform.db
       PLATFORM_ALLOW_PUBLIC_REGISTRATION: "0"
+      # O contêiner não publica portas: só o Traefik o alcança. Confiar no X-Forwarded-For dele faz o
+      # limite de tentativas de login ver o IP real de cada cliente, e não o do proxy.
+      FORWARDED_ALLOW_IPS: "*"
       PLATFORM_INITIAL_ADMIN_EMAIL: ${PLATFORM_INITIAL_ADMIN_EMAIL:?Configure o e-mail do administrador}
       PLATFORM_INITIAL_ADMIN_NAME: ${PLATFORM_INITIAL_ADMIN_NAME:?Configure o nome do administrador}
       PLATFORM_INITIAL_ORGANIZATION: ${PLATFORM_INITIAL_ORGANIZATION:?Configure o nome da organização}

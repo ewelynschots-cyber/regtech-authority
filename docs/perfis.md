@@ -19,5 +19,14 @@ A plataforma integrada (`asgi:app`) tem três perfis. A regra vale no servidor, 
 - `GET /api/auth/me`, `POST /api/auth/password`
 - `GET /api/users`, `POST /api/users`, `PATCH /api/users/{id}` (somente administrador)
 
+## Limite de tentativas de login
+- Até 5 falhas por conta e 50 por endereço de origem em 15 minutos; depois, resposta 429 com `Retry-After`.
+- Falhas de confirmação da senha atual (troca de senha) contam no mesmo limite da conta.
+- Contam só as falhas; um login correto zera as falhas da conta. E-mail e endereço são guardados apenas como SHA-256 (`pilot_login_failures`).
+- O bloqueio é verificado antes de conferir a senha.
+- Ajustes: `PLATFORM_LOGIN_MAX_FAILURES_PER_ACCOUNT`, `PLATFORM_LOGIN_MAX_FAILURES_PER_ADDRESS`, `PLATFORM_LOGIN_WINDOW_SECONDS`.
+- Atrás de proxy, o uvicorn precisa confiar no proxy para ver o IP real (`FORWARDED_ALLOW_IPS`, já definido em `docker-compose.hostinger.yml`). Sem isso, todos os clientes parecem vir do endereço do proxy e 50 falhas de qualquer origem bloqueiam o login de todos por 15 minutos. Não use `*` se a porta do app estiver exposta diretamente na internet.
+- O bloqueio por conta permite que alguém trave, temporariamente, o login de uma conta conhecida errando a senha dela; é o custo usual dessa proteção.
+
 ## Pendente
-Limite de tentativas de login, MFA, convite por e-mail e recuperação de senha sem intervenção do administrador.
+MFA, convite por e-mail e recuperação de senha sem intervenção do administrador.

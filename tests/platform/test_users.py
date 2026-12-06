@@ -180,3 +180,70 @@ def test_database_from_before_roles_is_upgraded(tmp_path):
         assert me['role'] == 'admin' and me['active'] is True and me['organization'] == 'Org antiga'
     with TestClient(create_app('sqlite:///' + str(path))) as client:  # segunda inicialização não repete a migração
         login(client, 'antigo@exemplo.test')
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1_800_000_000
+
+    def __call__(self):
+        return self.now
+
+
+def test_login_failures_lock_account_then_expire(org):
+    client, admin, analyst, viewer = org
+    clock = client.app.state.login_limiter.clock = Clock()
+    wrong = {'email': 'analista@exemplo.test', 'password': 'senha-errada-123'}
+    for _ in range(5):
+        assert client.post('/api/auth/login', json=wrong).status_code == 401
+    blocked = client.post('/api/auth/login', json={'email': 'analista@exemplo.test', 'password': PASSWORD})
+    assert blocked.status_code == 429 and blocked.headers['retry-after'] == '900'
+    # Outra conta do mesmo endereço continua entrando.
+    login(client, 'leitor@exemplo.test')
+    clock.now += 600
+    assert client.post('/api/auth/login', json=wrong).headers['retry-after'] == '300'
+    clock.now += 301
+    login(client, 'analista@exemplo.test')
+
+
+def test_unknown_account_and_case_variants_count_together(org):
+    client, *_ = org
+    client.app.state.login_limiter.clock = Clock()
+    for email in ('ninguem@exemplo.test', 'NINGUEM@exemplo.test', ' ninguem@exemplo.test '):
+        client.post('/api/auth/login', json={'email': email, 'password': 'senha-errada-123'})
+    client.post('/api/auth/login', json={'email': 'ninguem@exemplo.test', 'password': 'senha-errada-123'})
+    client.post('/api/auth/login', json={'email': 'ninguem@exemplo.test', 'password': 'senha-errada-123'})
+    assert client.post('/api/auth/login', json={'email': 'ninguem@exemplo.test',
+                                                'password': 'senha-errada-123'}).status_code == 429
+
+
+def test_success_resets_account_failures(org):
+    client, *_ = org
+    client.app.state.login_limiter.clock = Clock()
+    wrong = {'email': 'analista@exemplo.test', 'password': 'senha-errada-123'}
+    for _ in range(4):
+        client.post('/api/auth/login', json=wrong)
+    login(client, 'analista@exemplo.test')
+    for _ in range(4):
+        assert client.post('/api/auth/login', json=wrong).status_code == 401
+
+
+def test_address_limit_across_accounts(org, monkeypatch):
+    client, *_ = org
+    limiter = client.app.state.login_limiter
+    limiter.clock = Clock()
+    monkeypatch.setattr(limiter, 'per_address', 3)
+    for i in range(3):
+        client.post('/api/auth/login', json={'email': f'x{i}@exemplo.test', 'password': 'senha-errada-123'})
+    assert client.post('/api/auth/login', json={'email': 'leitor@exemplo.test', 'password': PASSWORD}).status_code == 429
+
+
+def test_wrong_current_password_counts_toward_limit(org):
+    client, admin, analyst, viewer = org
+    client.app.state.login_limiter.clock = Clock()
+    for _ in range(5):
+        assert client.post('/api/auth/password', headers=viewer, json={
+            'current_password': 'senha-errada-123', 'new_password': 'nova-senha-longa-1'}).status_code == 403
+    assert client.post('/api/auth/password', headers=viewer, json={
+        'current_password': PASSWORD, 'new_password': 'nova-senha-longa-1'}).status_code == 429
+    assert client.post('/api/auth/login', json={'email': 'leitor@exemplo.test', 'password': PASSWORD}).status_code == 429
