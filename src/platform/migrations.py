@@ -13,7 +13,7 @@ from sqlalchemy import Column, Integer, MetaData, String, Table, inspect, select
 
 from src.platform import storage as db
 # Tabelas definidas fora de storage.py precisam estar no metadata antes da revisão 1.
-from src.platform import dossier, login_limit  # noqa: F401
+from src.platform import dossier, login_limit, pgfn, source_checks  # noqa: F401
 
 versions = Table("pilot_schema_version", MetaData(),
                  Column("revision", Integer, primary_key=True), Column("applied_at", String, nullable=False))
@@ -32,7 +32,13 @@ def user_roles(connection):
             connection.execute(text(f"ALTER TABLE {db.users.name} ADD COLUMN {name} {ddl}"))
 
 
-REVISIONS = (baseline, user_roles)
+def official_sources(connection):
+    """PGFN (dados abertos importados e consultas) e consultas assistidas das demais fontes oficiais."""
+    for table in (pgfn.pgfn_imports, pgfn.pgfn_debts, pgfn.pgfn_lookups, source_checks.source_checks):
+        table.create(connection, checkfirst=True)
+
+
+REVISIONS = (baseline, user_roles, official_sources)
 
 
 def migrate(engine):

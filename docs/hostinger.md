@@ -33,6 +33,14 @@ docker compose -f docker-compose.hostinger.yml exec -T regtech python scripts/ru
 
 O script usa o mesmo banco e a mesma chave da aplicação. Ver [Direitos creditórios e processos](credits-and-processes.md).
 
+A cada trimestre, importe a base de dívida ativa da PGFN (dados abertos) copiando os ZIPs para o volume `/data` e executando, para SIDA, FGTS e PREVIDENCIARIO:
+
+```sh
+docker compose -f docker-compose.hostinger.yml exec -T regtech python scripts/import_pgfn.py /data/Dados_abertos_Sistema_SIDA.zip --quarter 2026-T3 --system SIDA --source-url https://dadosabertos.pgfn.gov.br/2026_trimestre_03/Dados_abertos_Sistema_SIDA.zip
+```
+
+Ver [Fontes oficiais](fontes-oficiais.md).
+
 Depois de validar domínio, TLS, acesso administrativo, backup/restauração e comportamento do banco, publique primeiro com dados fictícios. Confirme `/health`, login, criação de dossiê, carregamento dos módulos, anexação/download de PDF e recuperação após reinício. Faça a transferência de dados reais apenas por um procedimento separado e verificado.
 
 Este guia e o compose são preparação local. Nenhuma conta, DNS, VPS, configuração Hostinger ou serviço externo foi alterado.

@@ -99,8 +99,10 @@ def test_consolidated_dossier_integrity_sources_and_export(env):
     sources = {s['key']: s for s in dossier['sources']}
     assert sources['cadastral']['status'] == 'consultada'
     assert sources['datajud']['status'] == 'consultada' and sources['datajud']['processes'] == 1
-    for key in ('pgfn', 'mediador', 'cjpg', 'jusbr', 'censec'):
-        assert sources[key]['status'] == 'nao_integrada' and sources[key]['last_checked_at'] is None
+    assert sources['pgfn']['status'] == 'indisponivel'  # base de dados abertos não carregada
+    for key in ('mediador', 'cjpg', 'jusbr', 'censec'):
+        assert sources[key]['status'] == 'requer_acesso_autorizado' and sources[key]['last_checked_at'] is None
+        assert sources[key]['url'].startswith('https://')
     assert dossier['pld_ft']['linked_clients'] == ['C9']
 
     # Reabertura, download e conferência do arquivo exportado.

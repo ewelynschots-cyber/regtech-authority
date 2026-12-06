@@ -15,6 +15,8 @@ from sqlalchemy import Column, String, Table, Text, select
 
 from src.platform import storage as db
 from src.platform.provider import SOURCE as CADASTRAL_SOURCE
+from src.platform import pgfn as pgfn_module
+from src.platform.source_checks import SOURCES as ASSISTED_SOURCES, source_checks
 
 dossier_exports = Table('pilot_dossier_exports', db.metadata,
     Column('id', String, primary_key=True), Column('tenant_id', String, nullable=False, index=True),
@@ -23,18 +25,6 @@ dossier_exports = Table('pilot_dossier_exports', db.metadata,
     Column('sha256', String, nullable=False))
 
 SECTION_LIMIT = 200
-
-# Fontes aprovadas no congelamento da 1.0 que ainda não têm integração. O dossiê as declara
-# explicitamente para não sugerir que foram consultadas.
-PENDING_SOURCES = (
-    ('pgfn', 'PGFN — Procuradoria-Geral da Fazenda Nacional'),
-    ('mediador', 'MEDIADOR — Ministério do Trabalho'),
-    ('cjpg', 'CJPG — Consulta de julgados de primeiro grau'),
-    ('jusbr', 'JUS.BR — Portal de serviços do Poder Judiciário'),
-    ('censec', 'CENSEC — Central notarial de serviços eletrônicos'),
-)
-PENDING_NOTE = ('Fonte aprovada no escopo, sem integração nesta versão. Nenhuma consulta foi feita; '
-                'a ausência de registros não indica ausência de apontamentos.')
 
 GENERAL_LIMITATIONS = [
     'O dossiê reúne apenas registros já gravados na plataforma; não executa novas consultas.',
@@ -75,6 +65,10 @@ SECTIONS = (
     ('dre', 'DRE e DFP', db.dre_reports, 'evidence_sha256', _hash_stored_text('input_json')),
     ('capital', 'Capital e endividamento', db.capital_reports, 'evidence_sha256', _hash_stored_text('input_json')),
     ('processes', 'Consultas processuais (DataJud)', db.process_lookups, 'evidence_sha256', _hash_stored_text('input_json')),
+    ('pgfn', 'PGFN — dívida ativa da União (dados abertos)', pgfn_module.pgfn_lookups, 'evidence_sha256',
+     _hash_stored_text('input_json')),
+    ('source_checks', 'Consultas assistidas a fontes oficiais', source_checks, 'evidence_sha256',
+     _hash_stored_text('input_json')),
     ('documents', 'Documentos', db.documents, 'sha256', _hash_content),
 )
 
@@ -93,6 +87,15 @@ def _assessment(row):
 def _summary(key, row, assessment):
     if key == 'documents':
         return {'filename': row['filename'], 'size': row['size'], 'pages': row['pages']}
+    if key == 'pgfn':
+        data = json.loads(row['input_json'])
+        return {'status': data['status'], 'records': len(data['records']),
+                'bases': [b['system'] + ' ' + b['quarter'] for b in data['bases']],
+                'totals_by_situation_type': data['totals_by_situation_type']}
+    if key == 'source_checks':
+        data = json.loads(row['input_json'])
+        return {k: data[k] for k in ('source', 'source_name', 'result', 'consulted_at', 'query', 'reference')} | {
+            'document_sha256': data['document'] and data['document']['sha256']}
     if key == 'processes':
         lookup = json.loads(row['input_json']).get('lookup', {})
         return {'process_number': row['process_number'], 'origin': row['origin'], 'status': row['status'],
@@ -118,11 +121,23 @@ def _item(key, row, stored_column, recompute, emails):
     findings = assessment.get('findings')
     if findings is None:
         findings = assessment.get('alerts')
+    limitations = assessment.get('limitations') or []
+    try:
+        summary = _summary(key, row, assessment)
+        if key == 'pgfn':
+            data = json.loads(row['input_json'])
+            findings, limitations = data['records'], data['limitations']
+        elif key == 'source_checks':
+            data = json.loads(row['input_json'])
+            findings = [data['summary']] if data['result'] in ('encontrado', 'parcial') else []
+    except (ValueError, TypeError, KeyError):
+        # Registro adulterado ou corrompido: aparece como falha de integridade, sem derrubar o dossiê.
+        ok, summary, findings, limitations = False, {}, [], []
     return {'id': row['id'], 'created_at': row['created_at'],
             'created_by': emails.get(row['created_by'], row['created_by']),
-            'sha256': stored, 'integrity': 'ok' if ok else 'falhou', 'summary': _summary(key, row, assessment),
+            'sha256': stored, 'integrity': 'ok' if ok else 'falhou', 'summary': summary,
             'findings': findings if isinstance(findings, list) else [],
-            'limitations': assessment.get('limitations') or []}
+            'limitations': limitations}
 
 
 def _latest_by(rows, field):
@@ -173,9 +188,38 @@ def _source_status(c, tenant, company_id, sections):
                         'last_checked_at': row['created_at'], 'sha256': row['evidence_sha256'],
                         'integrity': 'ok' if ok else 'falhou', 'note': None})
 
-    for key, name in PENDING_SOURCES:
-        sources.append({'key': key, 'name': name, 'status': 'nao_integrada', 'last_checked_at': None,
-                        'note': PENDING_NOTE})
+    pgfn_items = [i for i in sections['pgfn']['items'] if i['integrity'] == 'ok']
+    if pgfn_items:
+        latest = pgfn_items[0]
+        sources.append({'key': 'pgfn', 'name': 'PGFN — dívida ativa da União (dados abertos)',
+                        'status': latest['summary']['status'], 'last_checked_at': latest['created_at'],
+                        'method': 'base_oficial_importada', 'sha256': latest['sha256'],
+                        'note': 'Bases: ' + (', '.join(latest['summary']['bases']) or 'nenhuma') + '.'})
+    else:
+        loaded = pgfn_module.active_imports(c)
+        sources.append({'key': 'pgfn', 'name': 'PGFN — dívida ativa da União (dados abertos)',
+                        'status': 'nao_consultada' if loaded else 'indisponivel', 'last_checked_at': None,
+                        'method': 'base_oficial_importada',
+                        'note': 'Nenhuma consulta registrada para esta empresa.' if loaded else
+                                'Base de dados abertos da PGFN não carregada nesta instalação.'})
+
+    checks = [i for i in sections['source_checks']['items'] if i['integrity'] == 'ok']  # mais recente primeiro
+    latest_check = {}
+    for item in checks:
+        latest_check.setdefault(item['summary']['source'], item)
+    for key, info in ASSISTED_SOURCES.items():
+        item = latest_check.get(key)
+        if item:
+            sources.append({'key': key, 'name': info['name'], 'status': item['summary']['result'],
+                            'last_checked_at': item['summary']['consulted_at'], 'method': 'consulta_assistida',
+                            'url': info['url'], 'sha256': item['sha256'],
+                            'evidence_document_sha256': item['summary']['document_sha256'],
+                            'note': 'Consulta registrada por %s: %s' % (item['created_by'], item['summary']['query'])})
+        else:
+            sources.append({'key': key, 'name': info['name'], 'status': 'requer_acesso_autorizado',
+                            'last_checked_at': None, 'method': 'consulta_assistida', 'url': info['url'],
+                            'note': info['access'] + ' Nenhuma consulta assistida registrada; '
+                                    'a ausência de registro não indica ausência de apontamentos.'})
     return sources
 
 

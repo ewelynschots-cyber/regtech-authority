@@ -1,5 +1,5 @@
 // Dossiê consolidado: gera, lista e baixa o arquivo exato registrado pela plataforma.
-const DOSSIER_STATUS={consultada:'Consultada',parcial:'Consulta parcial',indisponivel:'Indisponível na última tentativa',nao_consultada:'Não consultada',nao_integrada:'Não integrada nesta versão'};
+const DOSSIER_STATUS={consultada:'Consultada',parcial:'Consulta parcial',indisponivel:'Indisponível na última tentativa',nao_consultada:'Não consultada',encontrado:'Consta registro',nada_consta:'Nada consta na consulta',requer_acesso_autorizado:'Sem integração automática permitida: consulta assistida pendente'};
 let dossierCompany=null;
 function resetDossier(){dossierCompany=null;$('dossier').hidden=true;$('dossierResult').replaceChildren();$('dossierHistory').replaceChildren();}
 async function openDossierCompany(id){dossierCompany=id;$('dossier').hidden=false;$('dossierResult').replaceChildren();await loadDossiers();}

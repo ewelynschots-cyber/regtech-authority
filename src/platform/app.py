@@ -29,6 +29,8 @@ from src.platform.users import authorize, register_user_routes
 from src.platform.login_limit import LoginLimiter
 from src.platform.migrations import migrate
 from src.platform.limits import RequestSizeLimit
+from src.platform.pgfn import register_pgfn_routes
+from src.platform.source_checks import register_source_check_routes
 from src.platform.capital import CapitalInput, CapitalReview, analyze_capital
 from src.platform.dre import DREInput, CSVInput, analyze, parse_csv, template_csv
 from src.platform.dfp_dre import DFPConfirmation, analyze_dfp, VERSION as DFP_VERSION
@@ -467,6 +469,8 @@ def create_app(database_url=None, provider=None, demo=False, process_source=None
     register_financial_routes(app, engine, current_user, owned, event, uid, now, demo)
     register_aml_routes(app, engine, current_user, owned, event, uid, now, demo)
     register_credit_routes(app, engine, current_user, owned, event, uid, now, demo, process_source)
+    register_pgfn_routes(app, engine, current_user, owned, event, uid, now)
+    register_source_check_routes(app, engine, current_user, owned, event, uid, now)
     register_dossier_routes(app, engine, current_user, owned, event, uid, now)
     register_user_routes(app, engine, current_user, event, uid, limiter)
     return app
