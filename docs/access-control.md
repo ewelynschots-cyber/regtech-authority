@@ -1,6 +1,6 @@
 # Acesso e isolamento por organização
 
-> **Referência do portal Flask legado.** As sessões, perfis e comandos descritos abaixo não correspondem ao login da aplicação integrada servida por `asgi:app`. Para publicação e acesso inicial da aplicação atual, siga [Implantação na Hostinger](hostinger.md) e [Plataforma integrada](platform-unification.md).
+> **Referência do portal Flask legado.** As sessões, perfis e comandos descritos abaixo não correspondem ao login da aplicação integrada servida por `asgi:app`; os perfis da aplicação integrada estão em [Perfis e equipe](perfis.md). Para publicação e acesso inicial da aplicação atual, siga [Implantação na Hostinger](hostinger.md) e [Plataforma integrada](platform-unification.md).
 
 ## Comportamento desta mudança
 

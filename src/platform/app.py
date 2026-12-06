@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, HTMLResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
@@ -25,6 +25,7 @@ from src.platform.antifraud_routes import register_antifraud_routes
 from src.platform.aml_routes import register_aml_routes
 from src.platform.credit_routes import register_credit_routes
 from src.platform.dossier import register_dossier_routes
+from src.platform.users import authorize, register_user_routes
 from src.platform.capital import CapitalInput, CapitalReview, analyze_capital
 from src.platform.dre import DREInput, CSVInput, analyze, parse_csv, template_csv
 from src.platform.dfp_dre import DFPConfirmation, analyze_dfp, VERSION as DFP_VERSION
@@ -63,6 +64,7 @@ def create_app(database_url=None, provider=None, demo=False, process_source=None
     @asynccontextmanager
     async def lifespan(app):
         db.metadata.create_all(engine)
+        db.upgrade_schema(engine)
         provision_initial_admin(engine)
         yield
         engine.dispose()
@@ -80,15 +82,18 @@ def create_app(database_url=None, provider=None, demo=False, process_source=None
         response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
-    def current_user(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
+    def current_user(request: Request, credentials: HTTPAuthorizationCredentials = Depends(bearer)):
+        session_hash = digest(credentials.credentials)
         with engine.connect() as connection:
             row = connection.execute(select(db.users).join(
                 db.sessions, db.users.c.id == db.sessions.c.user_id).where(
-                db.sessions.c.token_hash == digest(credentials.credentials),
+                db.sessions.c.token_hash == session_hash, db.users.c.active == 1,
                 db.sessions.c.expires_at > int(time.time()))).mappings().first()
         if not row:
             raise HTTPException(401, "Sessão inválida ou expirada. Entre novamente.")
-        return dict(row)
+        route = request.scope.get("route")
+        authorize(row["role"], request.method, getattr(route, "path", request.url.path))
+        return dict(row) | {"session_hash": session_hash}
 
     def event(connection, user, action, subject):
         connection.execute(db.events.insert().values(
@@ -157,7 +162,8 @@ def create_app(database_url=None, provider=None, demo=False, process_source=None
         # Cada cadastro cria sua própria organização; nunca aceita tenant_id/roles do cliente.
         salt = secrets.token_hex(16)
         user = {"id": uid(), "tenant_id": uid(), "organization": data.organization.strip(),
-                "email": data.email, "salt": salt, "password_hash": password_hash(data.password, salt)}
+                "email": data.email, "salt": salt, "password_hash": password_hash(data.password, salt),
+                "role": "admin", "active": 1}
         try:
             with engine.begin() as connection:
                 connection.execute(db.users.insert().values(**user))
@@ -174,6 +180,8 @@ def create_app(database_url=None, provider=None, demo=False, process_source=None
             candidate = password_hash(data.password, user["salt"] if user else "invalid-user-salt")
             if not user or not hmac.compare_digest(candidate, user["password_hash"]):
                 raise HTTPException(401, "E-mail ou senha inválidos.")
+            if not user["active"]:
+                raise HTTPException(403, "Conta desativada. Procure o administrador da sua organização.")
             connection.execute(db.sessions.delete().where(db.sessions.c.expires_at <= int(time.time())))
             event(connection, user, "login", user["id"])
             return issue_session(connection, user)
@@ -451,4 +459,5 @@ def create_app(database_url=None, provider=None, demo=False, process_source=None
     register_aml_routes(app, engine, current_user, owned, event, uid, now, demo)
     register_credit_routes(app, engine, current_user, owned, event, uid, now, demo, process_source)
     register_dossier_routes(app, engine, current_user, owned, event, uid, now)
+    register_user_routes(app, engine, current_user, event, uid)
     return app

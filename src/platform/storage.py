@@ -1,11 +1,14 @@
-from sqlalchemy import LargeBinary, Column, Integer, MetaData, String, Table, Text, UniqueConstraint, create_engine
+from sqlalchemy import LargeBinary, Column, Integer, MetaData, String, Table, Text, UniqueConstraint, create_engine, inspect, text
 from sqlalchemy.pool import StaticPool
 
 metadata = MetaData()
 users = Table("pilot_users", metadata,
     Column("id", String, primary_key=True), Column("tenant_id", String, nullable=False),
     Column("organization", String, nullable=False), Column("email", String, unique=True, nullable=False),
-    Column("salt", String, nullable=False), Column("password_hash", String, nullable=False))
+    Column("salt", String, nullable=False), Column("password_hash", String, nullable=False),
+    # Contas anteriores aos perfis eram as únicas da organização: passam a administradoras.
+    Column("role", String, nullable=False, server_default="admin"),
+    Column("active", Integer, nullable=False, server_default="1"))
 sessions = Table("pilot_sessions", metadata,
     Column("token_hash", String, primary_key=True), Column("user_id", String, nullable=False),
     Column("expires_at", Integer, nullable=False))
@@ -234,3 +237,16 @@ process_monitors = Table('pilot_process_monitors', metadata,
     Column('last_lookup_id', String), Column('created_by', String, nullable=False),
     Column('created_at', String, nullable=False),
     UniqueConstraint('tenant_id', 'company_id', 'process_number'))
+
+
+ROLES = ("admin", "analyst", "viewer")
+USER_COLUMNS = {"role": "VARCHAR NOT NULL DEFAULT 'admin'", "active": "INTEGER NOT NULL DEFAULT 1"}
+
+
+def upgrade_schema(engine):
+    """Acrescenta colunas novas a bancos criados antes delas; não altera nem apaga dados."""
+    with engine.begin() as connection:
+        existing = {column["name"] for column in inspect(connection).get_columns(users.name)}
+        for name, ddl in USER_COLUMNS.items():
+            if name not in existing:
+                connection.execute(text(f"ALTER TABLE {users.name} ADD COLUMN {name} {ddl}"))
