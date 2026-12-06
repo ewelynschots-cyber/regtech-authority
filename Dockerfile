@@ -4,4 +4,8 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
-CMD ["sh", "-c", "gunicorn --bind 0.0.0.0:${PORT:-10000} --timeout 120 wsgi:app"]
+RUN useradd --system --uid 10001 --no-create-home platform \
+    && mkdir -p /data \
+    && chown platform:platform /data
+USER 10001:10001
+CMD ["sh", "-c", "uvicorn asgi:app --host 0.0.0.0 --port ${PORT:-10000} --timeout-keep-alive 120"]

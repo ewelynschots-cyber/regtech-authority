@@ -90,7 +90,7 @@ def test_scanned_pdf_ocr():
         pytest.skip('OCR binaries unavailable')
     from PIL import Image, ImageDraw, ImageFont
     image=Image.new('RGB',(1600,400),'white');draw=ImageDraw.Draw(image)
-    font=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',38)
+    font=ImageFont.load_default(size=38)
     draw.text((40,80),'Processo 0000832-35.2018.4.01.3202',fill='black',font=font)
     output=io.BytesIO();image.save(output,format='PDF')
     result=extract_pdf(output.getvalue())

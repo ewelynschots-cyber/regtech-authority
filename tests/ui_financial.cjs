@@ -55,7 +55,7 @@ async function main() {
   const exported=await authedFetch(new URL(doc.querySelector('#export-link').getAttribute('href'),base));
   assert.equal(exported.status,200);const json=await exported.json();assert.equal(json.revision,1);
   assert.deepEqual(json.integrity,{input_matches:true,result_matches:true,review_chain_matches:true});
-  assert.equal(errors.length,0);
+  assert.deepEqual(errors, []);
   doc.querySelector('[data-tab=credits]').click();
   assert.equal(doc.querySelector('#credits').hidden,false);
   for(let run=0;run<2;run++){
@@ -74,7 +74,7 @@ async function main() {
   const creditJson=await creditExport.json();
   assert.equal(creditJson.result.module,'credits');
   assert.equal(creditJson.result.credits[0].assignment_chain.declared_holder_nominal_share,'40000.00');
-  assert.equal(errors.length,0);
+  assert.deepEqual(errors, []);
   const creditForm=doc.querySelector('#credits-form');
   creditForm.elements.credit_process_number.value='00008323520184013202';
   creditForm.elements.credit_court.value='';
@@ -86,7 +86,7 @@ async function main() {
   assert.equal(enriched.result.credits[0].holder_confirmed,null);
   const checklist=await authedFetch(new URL(doc.querySelector('#checklist-link').getAttribute('href'),base));
   assert.equal(checklist.status,200);assert.match(await checklist.text(),/Tarefa de diligência/);
-  assert.equal(errors.length,0);
+  assert.deepEqual(errors, []);
   console.log('PASS: CDB/credit workflows, automatic process lookup (mocked), court prefill, query evidence and checklist CSV.');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{

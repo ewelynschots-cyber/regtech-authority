@@ -1,25 +1,30 @@
-# RegTech Authority
+# RegTech Authority — plataforma integrada
 
-API Flask para clientes e KYC, com portal de análises de FIDCs, CDBs, precatórios e outros direitos creditórios.
+Aplicação integrada para cadastro e consulta empresarial, diligência KYC/KYB, PEP e endereços, documentos, DRE e capital, triagem antifraude, recebíveis de FIDC, emissores/CDBs e créditos judiciais. As áreas compartilham o dossiê da empresa e a camada de autenticação do piloto.
 
 ## Executar
 
 ```bash
-pip install -r requirements-dev.txt
-python -m flask --app src.app init-db
-python -m flask --app wsgi create-organization --organization 'Organização de teste' --name 'Administrador' --email 'admin@example.test'
-# Somente para desenvolvimento local em HTTP; produção mantém cookie Secure.
-python -m flask --app 'src.app:create_app({"AUTH_COOKIE_SECURE": False})' run
+pip install -r requirements.txt
+PLATFORM_ALLOW_PUBLIC_REGISTRATION=1 uvicorn asgi:app --host 127.0.0.1 --port 8000
 ```
 
-Abra `http://127.0.0.1:5000/` para usar os módulos financeiros. As entradas podem ser preenchidas ou importadas; os exemplos de carteiras e ofertas são fictícios. O portal exige login e restringe os dados por organização. O provisionamento inicial, perfis, configuração HTTPS e transição dos dados antigos estão em [Acesso e isolamento](docs/access-control.md). A validação continua usando dados fictícios. No Render, o entrypoint `wsgi:app` cria as tabelas ausentes antes de atender requisições.
+O cadastro público fica desligado por padrão; a variável acima o habilita somente para a prévia local. Para ambiente compartilhado, provisionar o administrador inicial conforme [Plataforma integrada](docs/platform-unification.md). O entrypoint ASGI `asgi:app` carrega os módulos integrados em `src/platform`.
 
-Para validar no Render gratuito sem Shell, siga [Acesso inicial e transferência futura](docs/render-free.md).
+Para preparar a hospedagem prevista na Hostinger, consulte [Implantação na Hostinger](docs/hostinger.md). A implantação não foi iniciada; o guia destaca os dados e configurações que ainda precisam ser definidos.
 
 ## Verificar
 
 ```bash
 python -m pytest -q
+```
+
+Os testes da plataforma integrada (`src/platform`) ficam em `tests/platform`. Eles ligam o cadastro público somente durante cada teste; a aplicação continua com ele desligado por padrão. Os demais testes em `tests/` cobrem o portal Flask legado e o módulo PLD/FT.
+
+Backup e restauração do SQLite da plataforma, sempre para um arquivo novo e com verificação de integridade:
+
+```bash
+python scripts/pilot_backup.py backup platform.db backup.db
 ```
 
 Teste opcional do comportamento da interface (Node.js e Python no PATH):
@@ -33,6 +38,10 @@ Esse teste inicia um servidor local temporário, usa banco isolado e verifica o 
 
 Veja [a documentação dos módulos financeiros](docs/financial-modules.md) para os contratos da API, exemplos, regras, fontes oficiais e limites do processamento.
 
-O módulo de [Precatórios e Direitos Creditórios](docs/credit-rights.md) inclui cadeia de cessões, diligência documental e cenários econômicos com premissas explícitas.
+O módulo de [Precatórios e Direitos Creditórios](docs/credit-rights.md) inclui cadeia de cessões, diligência documental e cenários econômicos com premissas explícitas. Na plataforma integrada, ele fica na seção Direitos creditórios do dossiê, com consulta e reconsulta DataJud: veja [Direitos creditórios e processos](docs/credits-and-processes.md).
 
-A [primeira camada de automação](docs/automation.md) integra metadados públicos do DataJud, preenchimento assistido do tribunal e checklist de diligência CSV. A disponibilidade da consulta depende da fonte oficial e da chave configurada.
+No portal Flask legado, a [primeira camada de automação](docs/automation.md) integra metadados públicos do DataJud, preenchimento assistido do tribunal e checklist de diligência CSV. A disponibilidade da consulta depende da fonte oficial e da chave configurada.
+
+O módulo [PLD/FT — monitoramento e comunicação ao COAF](docs/aml-monitoring.md) recebe clientes e operações por CSV ou API, aplica regras explicáveis, organiza casos e gera rascunho de comunicação para envio manual no Siscoaf.
+
+O funcionamento como aplicação única, os módulos reunidos e os limites de cobertura estão em [Plataforma integrada](docs/platform-unification.md). A versão Flask anterior permanece no código como legado e não é iniciada pelo serviço principal.
