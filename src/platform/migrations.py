@@ -13,7 +13,7 @@ from sqlalchemy import Column, Integer, MetaData, String, Table, inspect, select
 
 from src.platform import storage as db
 # Tabelas definidas fora de storage.py precisam estar no metadata antes da revisão 1.
-from src.platform import dossier, login_limit, pgfn, source_checks  # noqa: F401
+from src.platform import dossier, login_limit, patrimonial, pgfn, source_checks  # noqa: F401
 
 versions = Table("pilot_schema_version", MetaData(),
                  Column("revision", Integer, primary_key=True), Column("applied_at", String, nullable=False))
@@ -38,7 +38,13 @@ def official_sources(connection):
         table.create(connection, checkfirst=True)
 
 
-REVISIONS = (baseline, user_roles, official_sources)
+def patrimonial_intelligence(connection):
+    """Investigações patrimoniais e o histórico de revisão dos seus alertas."""
+    for table in (patrimonial.investigations, patrimonial.alert_reviews):
+        table.create(connection, checkfirst=True)
+
+
+REVISIONS = (baseline, user_roles, official_sources, patrimonial_intelligence)
 
 
 def migrate(engine):

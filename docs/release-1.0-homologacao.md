@@ -2,14 +2,14 @@
 
 Base: plataforma FastAPI (`asgi:app` → `src/platform`), branch `release/platform-1.0`.
 Critérios: `docs/release-1.0-freeze.md` da candidata (congelamento de 17/11/2026).
-Registro iniciado em 06/12/2026; atualizado em 06/12/2026 (dossiê consolidado; perfis de usuário; critério 7; fontes oficiais do critério 4). **Estado: não homologado.** A publicação depende do critério 8.
+Registro iniciado em 06/12/2026; atualizado em 06/12/2026 (dossiê consolidado; perfis de usuário; critério 7; fontes oficiais do critério 4; inteligência patrimonial). **Estado: não homologado.** A publicação depende do critério 8.
 
 ## Execução dos testes (06/12/2026)
 
 | Suíte | Comando | Resultado |
 |---|---|---|
-| Python (plataforma + legado) | `pytest -q` com venv de `requirements-dev.txt` | 392 aprovados, 1 ignorado (restauração PostgreSQL, sem servidor configurado), 0 falhas |
-| Plataforma em PostgreSQL 15 | `PLATFORM_TEST_POSTGRES_URL=... PG_BIN=... pytest -q tests/platform` | 189 aprovados, 0 falhas |
+| Python (plataforma + legado) | `pytest -q` com venv de `requirements-dev.txt` | 415 aprovados, 1 ignorado (restauração PostgreSQL, sem servidor configurado), 0 falhas |
+| Plataforma em PostgreSQL 15 | `PLATFORM_TEST_POSTGRES_URL=... PG_BIN=... pytest -q tests/platform` | 212 aprovados, 0 falhas |
 | Piloto (raiz `tests/`) contra `src.platform` | `PLATFORM_ALLOW_PUBLIC_REGISTRATION=1 PYTHONPATH=deploy/regtech-platform pytest -q tests` | 87 aprovados |
 | Interface (jsdom) | `PYTHON=<venv>/bin/python npm run test:ui` | 2/2 aprovados |
 
@@ -25,7 +25,7 @@ Observação: `tests/ui_server.py` sobe o app Flask legado; os testes de interfa
 | 3 | Dossiê consolidado | Atendido em testes | `src/platform/dossier.py` e `docs/dossier.md`: dossiê único por empresa com proveniência (autor, data/hora, URL de origem), SHA-256 recalculado de cada registro, achados, limitações, status de cada fonte (inclusive as não integradas), vínculo PLD/FT pelo CNPJ e exportação registrada com hash próprio e conferência posterior. Testes em `tests/platform/test_dossier.py`; tela conferida no navegador em 06/12/2026. |
 | 4 | PGFN, MEDIADOR, CJPG, JUS.BR, CENSEC | Atendido em testes, com ressalvas | Acesso de cada fonte verificado em 06/12/2026 (`docs/fontes-oficiais.md`). Nenhuma das cinco tem API aberta de consulta. **PGFN** integrada pela base trimestral de dados abertos: importação com SHA-256 do arquivo (`scripts/import_pgfn.py`) e consulta local por CNPJ e raiz, gravada como evidência. **MEDIADOR, CJPG, JUS.BR e CENSEC** por consulta assistida: o analista consulta o site oficial e registra o resultado com comprovante PDF e SHA-256. Status das cinco no dossiê. Testes em `tests/platform/test_official_sources.py`; tela conferida no navegador em 06/12/2026. **Não verificado:** importação de um ZIP real da PGFN (separador e codificação deduzidos do dicionário de campos). **Pendente de aprovação:** API pública do DJEN (CNJ) como complemento automático ao JUS.BR. |
 | 5 | Monitoramento processual | Atendido em testes | Reconsultas, histórico, falhas e alertas com DataJud simulado (`test_datajud.py`, `test_pdf_monitor.py`); execução via `scripts/run_process_rechecks.py`. **Nunca testado contra o DataJud real (sem chave).** |
-| 6 | Inteligência patrimonial | **Não atendido** | Módulo inexistente. Nenhuma referência ao SNIPER (correto). |
+| 6 | Inteligência patrimonial | Atendido em testes | Portado do Flask para `src/platform/patrimonial.py` (`docs/inteligencia-patrimonial.md`): rede de entidades, vínculos e eventos por empresa, cada item com fonte identificada; finalidade e fundamento jurídico obrigatórios; fontes podem citar PDF da empresa com SHA-256; alerta de transferência de bem posterior a autuação fiscal; revisão humana dos alertas encadeada por SHA-256 com controle de concorrência; seção no dossiê; isolamento por organização. Sem acesso ao SNIPER ou a bases sigilosas, nada consultado automaticamente. Testes em `tests/platform/test_patrimonial.py`; tela conferida no navegador em 06/12/2026. Sem validação com caso real. |
 | 7 | Segurança, privacidade, limites, regressão, recuperação | Atendido em testes | Cabeçalhos `no-store`/`nosniff`/`DENY`/`no-referrer`; limite global de corpo das requisições (21 MiB, `src/platform/limits.py`) além dos limites por rota; limite de tentativas de login com IP real atrás do Traefik; política de privacidade; varreduras de regressão de segurança em `tests/platform/test_security_regression.py` (credenciais exigidas em toda rota, IDs alheios/inexistentes nunca respondem 200 nem 500, ausência de agendador HTTP, cadastro público desligado); PostgreSQL suportado e migrações versionadas com trava (`src/platform/migrations.py`; suíte inteira aprovada também em PostgreSQL 15); backup/restauração de ponta a ponta em SQLite e PostgreSQL (`tests/platform/test_restore.py`, `docs/banco-e-recuperacao.md`). **Não verificado:** restauração no servidor de produção, retenção e cópia externa dos backups, teste dinâmico de intrusão independente. |
 | 8 | Homologação documentada e autorização expressa | Pendente | Este documento. Sem autorização de publicação. |
 

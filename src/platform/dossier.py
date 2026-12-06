@@ -15,6 +15,7 @@ from sqlalchemy import Column, String, Table, Text, select
 
 from src.platform import storage as db
 from src.platform.provider import SOURCE as CADASTRAL_SOURCE
+from src.platform import patrimonial as patrimonial_module
 from src.platform import pgfn as pgfn_module
 from src.platform.source_checks import SOURCES as ASSISTED_SOURCES, source_checks
 
@@ -69,6 +70,8 @@ SECTIONS = (
      _hash_stored_text('input_json')),
     ('source_checks', 'Consultas assistidas a fontes oficiais', source_checks, 'evidence_sha256',
      _hash_stored_text('input_json')),
+    ('patrimonial', 'Inteligência patrimonial', patrimonial_module.investigations, 'evidence_sha256',
+     _hash_input_and_assessment),
     ('documents', 'Documentos', db.documents, 'sha256', _hash_content),
 )
 
@@ -106,7 +109,7 @@ def _summary(key, row, assessment):
         summary['source_url'] = row['source_url']
     if key == 'financial':
         summary['kind'] = row['kind']
-    if key == 'credit':
+    if key in ('credit', 'patrimonial'):
         summary['name'] = row['name']
     return summary
 
