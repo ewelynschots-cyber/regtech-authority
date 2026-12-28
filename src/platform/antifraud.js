@@ -5,6 +5,19 @@ let afSourceOffsets={diligence:0,dre:0,capital:0};
 function resetAntifraud(){afGeneration++;afReport=null;afOffset=0;afSourceOffsets={diligence:0,dre:0,capital:0};$('antifraud').hidden=true;$('afResult').hidden=true;$('afForm').reset();$('afReviewForm').reset();for(const id of ['afFields','afSources','afHistory','afResults','afEvidence','afReviews','afExportContent'])$(id).replaceChildren();}
 function afRender(){
     const root=$('afFields');root.replaceChildren();
+    const panel=node('fieldset','');
+    panel.append(node('legend','Conferência econômica e documental (opcional)'));
+    for(const [id,label] of [['esc','A instituição que realiza a análise é uma ESC'],['denial','O emissor negou a emissão do documento']]){
+        const wrap=node('label',''), check=document.createElement('input');
+        check.type='checkbox';check.id='af-'+id;wrap.append(check,label);panel.append(wrap);
+    }
+    panel.append(node('p','Compare totais do mesmo objeto, período e quantidade. Use vírgula para centavos, sem separador de milhares.'));
+    for(const [id,label] of [['invoice','Total faturado (R$)'],['benchmark','Referência de mercado (R$)']]){
+        const field=ddInput(panel,'af-'+id,label,'');
+        field.inputMode='decimal';field.pattern='[0-9]+([,.][0-9]{1,2})?';
+    }
+    ddInput(panel,'af-reference','Fontes, datas e documentos (mínimo de 10 caracteres se houver valores ou negativa)','').maxLength=500;
+    root.append(panel);
     const purpose=ddInput(root,'af-purpose','Objeto da contratação (mínimo de 10 caracteres)');purpose.required=true;purpose.minLength=10;purpose.maxLength=2000;
     for(const [id,label,value] of [['value','Valor total do contrato (R$)',''],['advance','Adiantamento previsto (R$)','0']]){const el=ddInput(root,'af-'+id,label,value);el.required=true;el.inputMode='decimal';el.pattern='[0-9]+([,.][0-9]{1,2})?';el.title='Sem separador de milhares; até duas casas decimais.';}
     ddInput(root,'af-start','Início previsto do contrato','',null,'date').required=true;
@@ -49,6 +62,9 @@ $('afRefresh').onclick=e=>run(e.target,async()=>{afRefreshDocuments();await Prom
 $('afForm').onsubmit=e=>{e.preventDefault();run(e.submitter,async()=>{
     const id=selectedCompany.id,generation=afGeneration;
     const payload={contract:{purpose:$('af-purpose').value,value:$('af-value').value.replace(',','.'),advance:$('af-advance').value.replace(',','.'),start:$('af-start').value,end:$('af-end').value,beneficiary_cnpj:$('af-beneficiary').value||null},max_age_days:Number($('af-age').value),notes:$('af-notes').value};
+    const money=id=>$(id).value.trim().replace(',','.')||null;
+    Object.assign(payload,{esc_operator:$('af-esc').checked,issuer_denial:$('af-denial').checked,
+        invoice_total:money('af-invoice'),benchmark_total:money('af-benchmark'),comparison_reference:$('af-reference').value.trim()});
     for(const key of Object.keys(afChecks))payload[key]={status:$('af-'+key+'-status').value,evidence:ddEvidenceValue('af-'+key),checked_on:$('af-'+key+'-date').value||null,independent:$('af-'+key+'-independent').checked};
     for(const key of Object.keys(afKinds))payload[key+'_id']=$('af-source-'+key).value||null;
     const r=await api('/companies/'+id+'/antifraud','POST',payload);if(selectedCompany?.id!==id||generation!==afGeneration)return;
@@ -68,6 +84,7 @@ async function afOpen(id){
         node('p',r.input.request.contract.purpose),node('p','Contrato: '+brl(r.input.request.contract.value)+' · Adiantamento: '+brl(r.input.request.contract.advance)+' · '+r.input.request.contract.start+' a '+r.input.request.contract.end));
     const labels={inconsistency:'Divergências',combined:'Sinais combinados',gap:'Pendências',context:'Contexto'};
     root.append(node('p',Object.entries(labels).map(([k,v])=>v+': '+a.counts[k]).join(' · '),'notice'));
+    if(a.esc_guidance)root.append(node('p',a.esc_guidance));
     const follow=r.follow_up||{pending:a.findings.length,explained:0,investigate:0};
     root.append(node('h3','Acompanhamento dos sinais'),node('p','Pendentes: '+follow.pending+' · Esclarecidos com evidência: '+follow.explained+' · Em investigação: '+follow.investigate,'notice'),node('p','O esclarecimento registra a avaliação do analista. Não apaga o sinal original nem aprova a contratação.'));
     root.append(node('h3','Fontes e cobertura'));
