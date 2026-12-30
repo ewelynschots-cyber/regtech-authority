@@ -17,7 +17,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from src.platform import storage as db
+from src.platform import storage as db, mfa
 from src.platform.documents import register_document_routes, document_metadata
 from src.platform.diligence_routes import register_diligence_routes
 from src.platform.financial_routes import register_financial_routes
@@ -61,6 +61,7 @@ def create_app(database_url=None, provider=None, demo=False, process_source=None
         raise RuntimeError(
             "Configure PLATFORM_DATABASE_URL with persistent storage before starting the hosted application."
         )
+    cipher = mfa.cipher_from_env()
     engine = db.make_engine(configured_database_url or "sqlite:///./platform.db")
     lookup = provider or query_company
     if demo:
@@ -175,13 +176,15 @@ def create_app(database_url=None, provider=None, demo=False, process_source=None
             with engine.begin() as connection:
                 connection.execute(db.users.insert().values(**user))
                 event(connection, user, "organization_created", user["tenant_id"])
-                result = issue_session(connection, user)
+                result = mfa.verify(connection, cipher, user, mfa.Login(email=data.email, password=data.password), event)
+                if result is None:
+                    result = issue_session(connection, user)
         except IntegrityError:
             raise HTTPException(409, "Não foi possível cadastrar este e-mail.")
         return result
 
     @app.post("/api/auth/login")
-    def login(data: Credentials, request: Request):
+    def login(data: mfa.Login, request: Request):
         address = limiter.address_of(request)
         limiter.check(data.email, address)
         with engine.connect() as connection:
@@ -190,13 +193,28 @@ def create_app(database_url=None, provider=None, demo=False, process_source=None
         if not user or not hmac.compare_digest(candidate, user["password_hash"]):
             limiter.failed(data.email, address)
             raise HTTPException(401, "E-mail ou senha inválidos.")
-        limiter.succeeded(data.email)
         with engine.begin() as connection:
-            if not user["active"]:
+            current = connection.execute(select(db.users).where(
+                db.users.c.id == user["id"], db.users.c.password_hash == candidate
+            ).with_for_update()).mappings().first()
+            if not current:
+                raise HTTPException(401, "Credenciais alteradas. Entre novamente.")
+            if not current["active"]:
                 raise HTTPException(403, "Conta desativada. Procure o administrador da sua organização.")
-            connection.execute(db.sessions.delete().where(db.sessions.c.expires_at <= int(time.time())))
-            event(connection, user, "login", user["id"])
-            return issue_session(connection, user)
+            result = mfa.verify(connection, cipher, current, data, event)
+            if result is False:
+                event(connection, current, "mfa_failed", current["id"])
+            elif result and "mfa" in result:
+                return result
+            else:
+                connection.execute(db.sessions.delete().where(db.sessions.c.expires_at <= int(time.time())))
+                event(connection, current, "login", current["id"])
+                response = issue_session(connection, current) | (result or {})
+        if result is False:
+            limiter.failed(data.email, address)
+            raise HTTPException(401, "Código inválido, expirado ou já utilizado. Reinicie o acesso se necessário.")
+        limiter.succeeded(data.email)
+        return response
 
     @app.post("/api/auth/logout", status_code=204)
     def logout(credentials: HTTPAuthorizationCredentials = Depends(bearer), user=Depends(current_user)):
@@ -476,3 +494,4 @@ def create_app(database_url=None, provider=None, demo=False, process_source=None
     register_dossier_routes(app, engine, current_user, owned, event, uid, now)
     register_user_routes(app, engine, current_user, event, uid, limiter)
     return app
+

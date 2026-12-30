@@ -244,3 +244,12 @@ process_monitors = Table('pilot_process_monitors', metadata,
 
 
 ROLES = ("admin", "analyst", "viewer")
+
+
+factors = Table("pilot_mfa", metadata,
+    Column("user_id", String, primary_key=True),
+    Column("secret", Text, nullable=False),
+    Column("ticket", String, nullable=False),
+    Column("expires", Integer, nullable=False),
+    Column("last_step", Integer, nullable=False),
+    Column("recovery", String))

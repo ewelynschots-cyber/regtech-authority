@@ -88,6 +88,14 @@ class Source(Strict):
 
 
 class Node(Strict):
+    cnpj: str | None = Field(default=None, max_length=18)
+
+    @field_validator('cnpj')
+    @classmethod
+    def valid_cnpj(cls, value):
+        from src.platform.domain import normalize_cnpj
+        return normalize_cnpj(value) if value is not None else None
+
     id: str = Field(pattern=ID)
     kind: Literal['person', 'company', 'asset', 'process', 'credit']
     label: str = Field(min_length=1, max_length=200)
@@ -140,6 +148,9 @@ def analyze(data: InvestigationInput, documents):
     source_ids = [s.id for s in data.sources]
     if len(set(source_ids)) != len(source_ids):
         raise ValueError('IDs de fonte duplicados.')
+    registered = [n.cnpj for n in data.nodes if n.cnpj]
+    if len(set(registered)) != len(registered) or any(n.cnpj and n.kind != 'company' for n in data.nodes):
+        raise ValueError('Use cada CNPJ uma única vez e somente em entidades do tipo empresa.')
     node_ids = [n.id for n in data.nodes]
     if len(set(node_ids)) != len(node_ids):
         raise ValueError('Identificador de entidade duplicado.')
@@ -312,3 +323,4 @@ def register_patrimonial_routes(app, engine, current_user, owned, event, uid, no
                 previous_sha256=previous, evidence_sha256=sha256_text(previous + content)))
             event(c, user, 'patrimonial_alert_review', row['id'])
             return full(c, row, stored, assessment, user)
+

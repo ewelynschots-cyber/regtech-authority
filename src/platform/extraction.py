@@ -81,10 +81,31 @@ def extract_page(content, page):
     # Tabelas contábeis nunca viram sugestões de atos societários.
     is_balance_page = bool(re.search(r'Balanço\s+Patrimonial\s+Passivo', text, re.I))
     suggestions = [] if is_balance_page else suggestions_from_text(text)
-    return {'rule_version': VERSION, 'page': page, 'suggestions': suggestions, 'accounting_balances': balances,
+    return {'rule_version': VERSION, 'page': page, 'operation': operation_candidates(text), 'suggestions': suggestions, 'accounting_balances': balances,
             'status': 'accounting_balances' if balances else 'suggestions' if suggestions else ('no_text' if not text.strip() else 'no_match'),
             'message': ('Saldos contábeis identificados. Confira unidade e colunas no original; as datas não são vigências de atos societários.' if balances else
                         'Confira cada valor no original e informe a data de vigência antes de usar.' if suggestions else
                         'Nenhum texto extraível nesta página. Use preenchimento manual; OCR não está disponível.' if not text.strip() else
                         'Nenhum valor reconhecido perto de “capital social”. Use preenchimento manual; isso não indica ausência de capital.'),
             'limitations': 'Extração local sem OCR. Reconhece texto com R$ e centavos e o formato DFP de dois exercícios, conta 2.03.01, em Reais Mil. Outros formatos exigem leitura manual. Saldos contábeis não comprovam datas de atos nem ausência de movimentos intermediários. Não verifica autenticidade.'}
+
+
+def operation_candidates(text):
+    from src.platform.domain import normalize_cnpj
+    fields = {'contract': [], 'invoice': [], 'advance': [], 'benchmark': [], 'cnpj': [], 'dates': []}
+    labels = {'contrato':'contract','fatura':'invoice','adiantamento':'advance','cotação':'benchmark'}
+    for match in re.finditer(r'\b(contrato|fatura|adiantamento|cotação)\b[^\n$]{0,42}?(R\$\s*[\d.]+,\d{2})(?!\d)',text,re.I):
+        value=MONEY.fullmatch(match[2])
+        if value:
+            fields[labels[match[1].lower()]].append(value[1].replace('.','').replace(',','.'))
+    for token in re.findall(r'(?<!\d)\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}(?!\d)',text):
+        try:
+            fields['cnpj'].append(normalize_cnpj(token))
+        except ValueError:
+            continue
+    for match in DATES.finditer(text):
+        try:
+            fields['dates'].append(date(int(match[3]),int(match[2]),int(match[1])).isoformat())
+        except ValueError:
+            continue
+    return {k:list(dict.fromkeys(v))[:30] for k,v in fields.items() if v}

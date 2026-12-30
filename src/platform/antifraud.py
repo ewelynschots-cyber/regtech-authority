@@ -11,7 +11,7 @@ def brl(value):
     return 'R$ '+format(Decimal(value), ',.2f').replace(',', '_').replace('.', ',').replace('_', '.')
 
 
-VERSION = 'antifraud-v1'
+VERSION = 'antifraud-v3'
 CHECKS = {
     'operations': 'Capacidade operacional',
     'ownership': 'Controle societário e beneficiário final',
@@ -63,6 +63,26 @@ class Contract(Strict):
 
 class AntifraudInput(Strict):
     contract: Contract
+    ledger_csv: str = Field(default='',max_length=500000)
+    ledger_document: str = Field(default='',max_length=100)
+    nfe_xml: str = Field(default='',max_length=1000000)
+    external_check: bool = Field(default=False,strict=True)
+    extraction_id: str | None = Field(default=None,max_length=36)
+    esc_operator: bool = False
+    invoice_total: Money | None = None
+    benchmark_total: Money | None = None
+    issuer_denial: bool = False
+    comparison_reference: str = Field(default='', max_length=500)
+
+    @model_validator(mode='after')
+    def comparison_supported(self):
+        if self.invoice_total is not None or self.benchmark_total is not None or self.issuer_denial:
+            if len(self.comparison_reference.strip()) < 10:
+                raise ValueError('Indique as fontes da conferência em pelo menos 10 caracteres.')
+        if self.benchmark_total == 0:
+            raise ValueError('A referência de mercado deve ser positiva.')
+        return self
+
     operations: Check = Field(default_factory=Check)
     ownership: Check = Field(default_factory=Check)
     representative: Check = Field(default_factory=Check)
@@ -94,7 +114,7 @@ class FindingReview(Strict):
         return self
 
 
-def assess(data, company, sources, today):
+def assess(data, company, sources, today, integrated=None):
     findings, coverage, financial = [], [], None
 
     def flag(code, category, title, observed, action, source):
@@ -228,9 +248,42 @@ def assess(data, company, sources, today):
             flag('capital_rapid', 'context', 'Aumento de capital acionou a regra configurada', alerts,
                  'Examinar os parâmetros e a justificativa econômica; capital não equivale a caixa.', 'capital')
 
+    invoice, benchmark = data.invoice_total, data.benchmark_total
+    ref = data.comparison_reference
+    if invoice is not None and invoice != contract.value:
+        flag('invoice_contract', 'inconsistency', 'Faturamento diverge do contrato',
+             f'Faturado {brl(invoice)}, contratado {brl(contract.value)}. {ref}',
+             'Conciliar parcelas, aditivos, tributos e período.', 'contract')
+    if benchmark is not None:
+        if invoice is None:
+            flag('invoice_missing', 'gap', 'Faturamento ausente', ref,
+                 'Obter o total faturado para comparar com o mercado.', 'contract')
+        elif invoice != benchmark:
+            direction = 'acima' if invoice > benchmark else 'abaixo'
+            flag('invoice_high' if invoice > benchmark else 'invoice_low', 'context',
+                 f'Faturamento {direction} da referência de mercado',
+                 f'Faturado {brl(invoice)}, referência {brl(benchmark)}, diferença {brl(invoice-benchmark)}. {ref}',
+                 'Verificar quantidades, frete, condições e preços independentes. Diferença isolada não prova fraude.', 'contract')
+    if data.issuer_denial:
+        flag('issuer_denial', 'inconsistency', 'Negativa de emissão informada pelo analista',
+             ref, 'Preservar o original e confirmar a negativa por canal independente.', 'contract')
+    identity = {'identity_inconsistent', 'registry_not_active', 'ownership_inconsistent'}
+    if data.operations.status == 'inconsistent' and any(
+            f['code'] in identity and f['category'] == 'inconsistency' for f in findings):
+        flag('operational_substance', 'combined', 'Divergências operacionais e cadastrais',
+             data.operations.evidence.reference,
+             'Verificar existência operacional, beneficiário final e entregas com fontes independentes.', 'operations')
+
+    if integrated:
+        findings.extend(integrated['checks'])
     counts = {kind:sum(f['category']==kind for f in findings) for kind in ('inconsistency','combined','gap','context')}
     status = 'Divergências para esclarecer' if counts['inconsistency'] or counts['combined'] else 'Informações a complementar' if counts['gap'] else 'Revisão humana necessária'
-    return {'rule_version': VERSION, 'status': status, 'counts': counts, 'coverage': coverage,
+    return {'integrated':integrated, 'esc_guidance': (
+                'ESC declarada como operadora. Pessoa obrigada pela Lei 9.613/1998, art. 9º, parágrafo único, V '
+                '(LC 167/2019, art. 11). Verificar recursos próprios, contraparte MEI, ME ou EPP e área de atuação '
+                '(art. 1º). Confirmar norma setorial e prazos antes de decidir sobre comunicação.'
+                if data.esc_operator else None),
+            'rule_version': VERSION, 'status': status, 'counts': counts, 'coverage': coverage,
             'findings': findings, 'financial_context': financial,
             'limitations': [
                 'Triagem documental de contratação; não detecta nem comprova fraude, empresa laranja ou esquema financeiro.',
@@ -240,3 +293,4 @@ def assess(data, company, sources, today):
                 'DRE, capital, endereço compartilhado e condição PEP não comprovam fraude. Caixa, balanço e origem de recursos exigem exame adicional.',
                 'Limite de idade é parâmetro operacional, sem validação estatística. Comparação contrato/receita não ajusta prazo contratual nem prova incapacidade.',
             ]}
+
