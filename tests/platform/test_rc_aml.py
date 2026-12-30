@@ -33,3 +33,13 @@ def test_monitoring_key_isolation_and_draft():
         assert response.status_code == 200 and 'Teste local' in response.text
         assert client.post('/api/aml/api-keys/'+key['id']+'/revoke', headers=admin).is_success
         assert client.post(url+'clients', headers=auth, json=customers).status_code == 401
+
+        def triage(headers):
+            company = client.post('/api/companies',headers=headers,json=dict(
+                name='Teste local',cnpj='00000000000191')).json()
+            report = client.post('/api/companies/'+company['id']+'/antifraud',headers=headers,json={
+                'contract':dict(purpose='Fornecimento fictício',value='120000',start='2026-01-01',end='2026-12-31')}).json()
+            return client.get('/api/antifraud/'+report['id'],headers=headers).json()['investigation_plan']
+        assert not triage(other)['alerts']
+        linked = triage(admin)['alerts']
+        assert any(a['case_id']==case.json()['id'] for a in linked)

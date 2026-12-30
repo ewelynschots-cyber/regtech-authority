@@ -87,6 +87,32 @@ async function afOpen(id){
     if(a.esc_guidance)root.append(node('p',a.esc_guidance));
     const follow=r.follow_up||{pending:a.findings.length,explained:0,investigate:0};
     root.append(node('h3','Acompanhamento dos sinais'),node('p','Pendentes: '+follow.pending+' · Esclarecidos com evidência: '+follow.explained+' · Em investigação: '+follow.investigate,'notice'),node('p','O esclarecimento registra a avaliação do analista. Não apaga o sinal original nem aprova a contratação.'));
+    const plan=r.investigation_plan;
+    if(plan){
+        const panel=node('section','','row');
+        panel.append(node('h3','Plano de diligência'),node('p','Atualizado ao abrir ou exportar. O hash original cobre a triagem inicial.','muted'));
+        if(!plan.steps.length)panel.append(node('p','Nenhum sinal em aberto nesta triagem.'));
+        for(const step of plan.steps){
+            const detail=document.createElement('details');
+            detail.append(node('summary',step.title),node('p',step.action));
+            const list=document.createElement('ul');
+            for(const i of step.finding_indexes)list.append(node('li',a.findings[i].title));
+            detail.append(list);panel.append(detail);
+        }
+        const payee=plan.beneficiary;
+        if(payee)panel.append(node('p','Beneficiário '+payee.cnpj+' • '+(payee.name?
+            'Cadastro interno localizado: '+payee.name+'. Verifique o vínculo com a contratada.':
+            'Sem cadastro nesta organização. Solicite documentação antes de pagar.')));
+        panel.append(node('h3','Alertas de PLD/FT pelo CNPJ da contratada'));
+        if(plan.alerts.length){
+            panel.append(node('p','Confira se as datas e os valores correspondem ao contrato. O CNPJ em comum não comprova essa relação.'));
+            for(const alert of plan.alerts)panel.append(node('p',alert.label+' · '+new Date(alert.created_at).toLocaleDateString('pt-BR')+
+                (alert.case_id?' · Caso '+alert.case_id:' · Alerta aberto '+alert.id)));
+        }else panel.append(node('p','Nenhum alerta aberto ou em caso localizado neste recorte. Isso não atesta regularidade.'));
+        if(plan.truncated)panel.append(node('p','Resultado parcial. Foram examinados os 100 registros candidatos mais recentes.'));
+        if(plan.integrity_exclusions)panel.append(node('p','Registros excluídos por falha de integridade: '+plan.integrity_exclusions));
+        root.append(panel);
+    }
     root.append(node('h3','Fontes e cobertura'));
     for(const [key,label] of Object.entries(afKinds)){const source=r.input.sources[key];root.append(node('p',label+': '+(source?(source.input.reference||source.input.title||source.assessment.status)+' · '+new Date(source.created_at).toLocaleString('pt-BR'):'não vinculada')));}
     for(const check of a.coverage.filter(c=>c.checked_on!==undefined))root.append(node('p',check.area+': '+ddStatus[check.status]+' · Fonte independente declarada: '+(check.independent_declared?'sim':'não')+' · '+(check.checked_on||'sem data')+(check.stale?' · conferência antiga':'')));
@@ -104,6 +130,7 @@ async function afOpen(id){
     $('afExportContent').textContent=JSON.stringify(r,null,2);$('afReviewForm').reset();
     $('afReviews').replaceChildren(...r.reviews.map(review=>{const box=node('div','','review');box.append(node('strong',({request_information:'Solicitar informações',investigate:'Aprofundar diligência',record_review:'Conferência registrada'})[review.input.decision]),node('p',review.input.rationale),node('p',review.input.evidence_reference),node('small',new Date(review.created_at).toLocaleString('pt-BR')+' · Analista '+review.user_id));return box;}));
 }
+$('afDecision').after(node('p','Ao registrar “Aprofundar diligência”, todos os sinais ainda pendentes passam para investigação. Os esclarecidos mantêm suas evidências.','muted'));
 $('afReviewForm').onsubmit=e=>{e.preventDefault();run(e.submitter,async()=>{if(!afReport)throw Error('Abra um relatório.');const id=afReport.id;await api('/antifraud/'+id+'/reviews','POST',{decision:$('afDecision').value,rationale:$('afRationale').value,evidence_reference:$('afReviewEvidence').value});await afOpen(id);message('Revisão antifraude acrescentada. O relatório original permanece preservado.');});};
 $('afExport').onclick=e=>run(e.target,async()=>{if(!afReport)return;const id=afReport.id,r=await api('/antifraud/'+id+'/export');downloadDre(JSON.stringify(r,null,2),'antifraude-'+id+'.json','application/json');message('Download solicitado. O conteúdo também está disponível em “JSON completo para conferência”.');});
 
@@ -131,9 +158,11 @@ function afFindingControls(box,report,index){
     if(!state.history.length)history.append(node('p','Nenhuma revisão registrada; acompanhamento inicial pendente.'));
     for(const entry of state.history){const section=node('div','','review'),review=entry.input.review;
         section.append(node('strong',afFindingStatuses[review.status]),node('p',review.rationale),node('small',new Date(entry.created_at).toLocaleString('pt-BR')+' · Analista '+entry.user_id));
+        if(entry.input.general_review_id)section.append(node('small','Encaminhado pela revisão geral '+entry.input.general_review_id));
         if(review.evidence.reference)section.append(node('p',review.evidence.reference));
         if(entry.input.document){section.append(node('p',entry.input.document.filename+' · Página '+review.evidence.page));const b=node('button','Baixar PDF de suporte','secondary');b.type='button';b.onclick=()=>run(b,()=>downloadDocument(entry.input.document.id));section.append(b);}
         history.append(section);
     }
     box.append(history);
 }
+

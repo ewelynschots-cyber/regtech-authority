@@ -176,3 +176,42 @@ class AntifraudApi(unittest.TestCase):
         for url in [path,path+'/export']:self.assertEqual(self.client.get(url,headers=self.headers).status_code,409)
         self.assertEqual(self.client.post(path+'/reviews',headers=self.headers,json={
             'decision':'record_review','rationale':'Tentativa de revisão fictícia','evidence_reference':'Referência de teste fictício'}).status_code,409)
+
+    def test_orbe_plan_and_review(self):
+        data = request_data()
+        data['contract'].update(value='120000', advance='60000', beneficiary_cnpj='27977293000118')
+        data.update(invoice_total='156000', benchmark_total='115000', comparison_reference='CT07 e cotação C07')
+        original = self.create(data).json()
+        path = '/api/antifraud/'+original['id']
+        def read():
+            return self.client.get(path+'/export', headers=self.headers).json()
+        plan = read()['investigation_plan']
+        self.assertEqual(plan['beneficiary']['company_id'], self.othercompany)
+        self.assertEqual({i for step in plan['steps'] for i in step['finding_indexes']}, set(range(11)))
+        review = dict(decision='investigate', rationale='Verificar os sinais em conjunto',
+                      evidence_reference='Contrato e cotação fictícios')
+        for _ in range(2):
+            res = self.client.post(path+'/reviews', headers=self.headers, json=review)
+            self.assertEqual(res.status_code,201,res.text)
+        after = read()
+        self.assertEqual(after['follow_up'], dict(pending=0, explained=0, investigate=11))
+        self.assertEqual(after['evidence_sha256'], original['evidence_sha256'])
+        for state in after['finding_states']:
+            self.assertEqual(state['revision'],1)
+            self.assertIn(state['history'][0]['input']['general_review_id'], {r['id'] for r in after['reviews']})
+
+    def test_keep_explained(self):
+        path = '/api/antifraud/'+self.create().json()['id']
+        doc = self.upload()
+        body = dict(expected_revision=0,status='explained',rationale='Conferência documentada',
+                    evidence=dict(reference='Página do contrato fictício',document_id=doc['id'],page=1))
+        res = self.client.post(path+'/findings/0/reviews',headers=self.headers,json=body)
+        self.assertEqual(res.status_code,201,res.text)
+        res = self.client.post(path+'/reviews',headers=self.headers,json=dict(decision='investigate',
+                               rationale='Revisar pendências',evidence_reference='Revisão geral do contrato'))
+        self.assertEqual(res.status_code,201)
+        report = self.client.get(path,headers=self.headers).json()
+        state = report['finding_states'][0]
+        self.assertEqual((state['status'],state['revision']),('explained',1))
+        self.assertEqual(state['history'][0]['input']['document']['id'],doc['id'])
+        self.assertFalse(any(0 in s['finding_indexes'] for s in report['investigation_plan']['steps']))
