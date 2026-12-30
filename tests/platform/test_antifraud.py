@@ -215,3 +215,60 @@ class AntifraudApi(unittest.TestCase):
         self.assertEqual((state['status'],state['revision']),('explained',1))
         self.assertEqual(state['history'][0]['input']['document']['id'],doc['id'])
         self.assertFalse(any(0 in s['finding_indexes'] for s in report['investigation_plan']['steps']))
+    def test_relationships_profiles_and_network(self):
+        from test_patrimonial import EXAMPLE
+        def post(company, suffix, data, status=201, headers=None):
+            res=self.client.post('/api/companies/'+company+suffix,headers=headers or self.headers,json=data)
+            self.assertEqual(res.status_code,status,res.text)
+            return res.json()
+        data=request_data()
+        data['contract']['beneficiary_cnpj']='27977293000118'
+        report=self.create(data).json()
+        path='/api/antifraud/'+report['id']+'/export'
+        def links():
+            return self.client.get(path,headers=self.headers).json()['investigation_plan']['beneficiary']['relationships']
+        def codes():
+            return {v['code'] for v in links()['matches']}
+        self.assertFalse(codes())
+        post(self.company,'/diligence/profiles',profile())
+        other=profile()
+        other['persons'][0]['cpf']=None
+        post(self.othercompany,'/diligence/profiles',other)
+        self.assertEqual(codes(),{'name_only','address'})
+        other['persons'][0]['cpf']='11144477735'
+        post(self.othercompany,'/diligence/profiles',other)
+        self.assertEqual(codes(),{'address'})
+        post(self.othercompany,'/diligence/profiles',profile())
+        self.assertEqual(codes(),{'same_cpf','address'})
+        self.assertNotIn('52998224725',json.dumps(links()))
+        network=copy.deepcopy(EXAMPLE)
+        network['nodes'][0]['cnpj']='00.000.000/0001-91'
+        network['nodes'].extend([dict(id='E2',kind='company',label='Destino',source_ids=['F1'],cnpj='27977293000118'),
+                                 dict(id='H1',kind='company',label='Holding',source_ids=['F1'])])
+        for a,b,r in [('P1','H1','partner'),('H1','E2','partner'),('E2','B1','owns')]:
+            network['edges'].append({'from':a,'to':b,'relation':r,'source_ids':['F1']})
+        post(self.company,'/patrimonial',network)
+        rows=links()['networks'][0]['links']
+        self.assertEqual([v['code'] for v in rows],['shared_party','asset'])
+        self.assertEqual(len(rows[0]['path']),3)
+        network['nodes'][-1]['cnpj']='27977293000118'
+        post(self.company,'/patrimonial',network,422)
+        network['nodes'][-1].pop('cnpj')
+        network['nodes'][1]['cnpj']='11222333000181'
+        post(self.company,'/patrimonial',network,422)
+        with self.app.state.engine.begin() as c:
+            c.execute(update(db.diligence_profiles).where(db.diligence_profiles.c.company_id==self.othercompany)
+                      .values(evidence_sha256='incorrect'))
+        self.assertFalse(codes())
+        self.assertIn('integridade',str(links()['warnings']))
+
+    def test_target_in_another_organization_is_not_returned(self):
+        self.company_for(self.other,'11222333000181')
+        data=request_data()
+        data['contract']['beneficiary_cnpj']='11222333000181'
+        report=self.create(data).json()
+        result=self.client.get('/api/antifraud/'+report['id'],headers=self.headers).json()
+        target=result['investigation_plan']['beneficiary']
+        self.assertIsNone(target['company_id'])
+        self.assertIsNone(target['name'])
+        self.assertFalse(target['relationships']['matches'])

@@ -16,7 +16,7 @@ function showPat(data){patCurrent=data;const a=data.assessment,input=data.input,
   box.append(node('p',a.status+' · '+a.summary.alert_count+' alerta(s)',a.alerts.length?'notice':'badge'));
   box.append(node('p',input.name+' · '+a.purpose_label+' · Fundamento: '+input.legal_basis+(input.case_reference?' · Caso '+input.case_reference:''),'muted'));
   box.append(node('h3','Fontes ('+a.summary.documented_sources+' de '+a.summary.source_count+' com documento anexado)'),dossierTable(['ID','Referência','Consultada em','Situação','SHA-256 do comprovante'],a.sources.map(s=>[s.id,s.reference,new Date(s.accessed_at).toLocaleString('pt-BR'),s.status==='document'?'Documento anexado: '+s.document.filename:'Declarada',s.document?.sha256])));
-  box.append(node('h3','Entidades'),dossierTable(['ID','Tipo','Identificação','Fontes'],input.nodes.map(n=>[n.id,c.kinds[n.kind],n.label,n.source_ids.join(', ')])));
+  box.append(node('h3','Entidades'),dossierTable(['ID','Tipo','Identificação','Fontes'],input.nodes.map(n=>[n.id,c.kinds[n.kind],(n.cnpj?n.label+' · '+n.cnpj:n.label),n.source_ids.join(', ')])));
   if(input.edges.length)box.append(node('h3','Vínculos'),dossierTable(['De','Relação','Para','Fontes'],input.edges.map(e=>[labels[e.from],c.relations[e.relation],labels[e.to],e.source_ids.join(', ')])));
   if(a.events.length)box.append(node('h3','Cronologia'),dossierTable(['Data','Evento','Entidade','Descrição','Fontes'],a.events.map(e=>[e.date.split('-').reverse().join('/'),c.event_kinds[e.kind],labels[e.entity_id],e.description,e.source_ids.join(', ')])));
   a.alerts.forEach((alert,i)=>box.append(patAlert(alert,data.alert_states[i],labels)));
@@ -34,3 +34,6 @@ $('patExample').onclick=()=>{const ex=patCatalog.example;$('patName').value=ex.n
 $('patForm').onsubmit=e=>{e.preventDefault();const b=$('patForm').querySelector('button[type=submit]');run(b,async()=>{const id=patCompany,net=patNetwork();
   const data=await api('/companies/'+id+'/patrimonial','POST',{name:$('patName').value,purpose:$('patPurpose').value,legal_basis:$('patBasis').value,case_reference:$('patCase').value,sources:net.sources,nodes:net.nodes,edges:net.edges||[],events:net.events||[]});
   if(patCompany!==id)return;showPat(data);await loadPatHistory();});};
+
+
+$('patNetwork').before(node('p','Para cruzar a contratada e a beneficiária na triagem, informe o campo "cnpj" em cada entidade do tipo "company" na mesma rede. Use "partner" do sócio para a empresa e "owns" da empresa para o bem. Identifique cada bem uma única vez e cite as fontes.','muted'));

@@ -103,6 +103,29 @@ async function afOpen(id){
         if(payee)panel.append(node('p','Beneficiário '+payee.cnpj+' • '+(payee.name?
             'Cadastro interno localizado: '+payee.name+'. Verifique o vínculo com a contratada.':
             'Sem cadastro nesta organização. Solicite documentação antes de pagar.')));
+        if(payee?.relationships){
+            const rel=payee.relationships;
+            panel.append(node('h3','Vínculos entre contratada e beneficiária'),
+                node('p','Comparação dos últimos perfis internos e das redes declaradas. Confirme a identidade e a data das fontes. Uma coincidência não comprova controle, propriedade atual ou fraude.','muted'));
+            for(const item of rel.matches){
+                panel.append(node('strong',item.title));
+                if(item.roles)panel.append(node('p',item.name+' · Contratada: '+item.roles[0]+' · Beneficiária: '+item.roles[1]));
+            }
+            for(const net of rel.networks){
+                const group=document.createElement('details');
+                group.append(node('summary',(net.case_reference||'Rede patrimonial')+' · '+net.links.length+' vínculo(s)'),
+                    node('p','Investigação '+net.id+' · '+new Date(net.created_at).toLocaleDateString('pt-BR')));
+                for(const link of net.links){
+                    group.append(node('strong',link.title),
+                        dossierTable(['Origem','Relação','Destino','Fontes'],link.path.map(e=>[e.origin,e.relation,e.target,e.sources.join(', ')])));
+                }
+                panel.append(group);
+            }
+            if(!rel.matches.length&&!rel.networks.some(n=>n.links.length))
+                panel.append(node('p','Sem coincidências no recorte disponível. Vínculos externos permanecem por verificar.'));
+            for(const warning of rel.warnings)panel.append(node('p',warning,'notice'));
+            for(const profile of rel.profiles)panel.append(node('p',profile.side+' · Perfil '+profile.id+' · '+new Date(profile.created_at).toLocaleString('pt-BR'),'muted'));
+        }
         panel.append(node('h3','Alertas de PLD/FT pelo CNPJ da contratada'));
         if(plan.alerts.length){
             panel.append(node('p','Confira se as datas e os valores correspondem ao contrato. O CNPJ em comum não comprova essa relação.'));

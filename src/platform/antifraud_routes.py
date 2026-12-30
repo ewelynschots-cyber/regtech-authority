@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from src.platform import storage as db
+from src.platform.relationships import relationship_check
 from src.platform.antifraud import AntifraudInput, AntifraudReview, FindingReview, CHECKS, assess
 from src.platform.diligence_routes import canonical, digest, unpack
 from src.platform.documents import document_metadata
@@ -37,6 +38,7 @@ def investigation_plan(c, report, states, tenant):
             db.companies.c.tenant_id == tenant, db.companies.c.cnpj == target)).first()
         beneficiary = dict(cnpj=target, company_id=company.id if company else None,
                            name=company.name if company else None)
+        beneficiary['relationships'] = relationship_check(c, tenant, report['company_id'], cnpj, beneficiary)
         add('Confirmar o destinatário antes do pagamento',
             'Conferir titularidade, poderes e eventual cessão. Confirmar a instrução por canal independente.',
             'beneficiary_differs', 'payment_pending', 'payment_inconsistent',
