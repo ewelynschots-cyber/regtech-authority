@@ -1,5 +1,7 @@
 """PLD/FT: ingestão, regras de monitoramento, listas, casos e rascunho de comunicação."""
 import os
+import pyotp
+from cryptography.fernet import Fernet
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -20,13 +22,25 @@ def day(n):
     return (D + timedelta(days=n)).isoformat()
 
 
+def enroll(client, email, password, organization):
+    credentials = dict(email=email, password=password)
+    setup = client.post("/api/auth/register", json=dict(**credentials, organization=organization))
+    assert setup.status_code == 201
+    challenge = setup.json()
+    assert challenge["mfa"] == "setup" and "access_token" not in challenge
+    response = client.post("/api/auth/login", json=dict(
+        **credentials, ticket=challenge["ticket"], code=pyotp.TOTP(challenge["secret"]).now()))
+    assert response.status_code == 200
+    return response.json()["access_token"]
+
+
 @pytest.fixture()
 def client(monkeypatch):
     monkeypatch.setenv("PLATFORM_ALLOW_PUBLIC_REGISTRATION", "1")
+    monkeypatch.setenv("PLATFORM_MFA_KEY", Fernet.generate_key().decode())
     app = create_app("sqlite://")
     with TestClient(app) as c:
-        token = c.post("/api/auth/register", json={"email": "pld@exemplo.test", "password": "senha-forte-123",
-                                                   "organization": "Org PLD"}).json()["access_token"]
+        token = enroll(c, "pld@exemplo.test", "senha-forte-123", "Org PLD")
         c.headers["Authorization"] = "Bearer " + token
         yield c
 
@@ -208,8 +222,7 @@ def test_end_to_end_csv_api_key_alerts_case_and_communication(client):
     assert client.post(f"/api/aml/alerts/{remaining['id']}/dismiss",
                        json={"rationale": "Operação conferida com contrato e comprovante."}).status_code == 200
     other = TestClient(client.app)
-    token = other.post("/api/auth/register", json={"email": "outra@exemplo.test", "password": "senha-forte-456",
-                                                   "organization": "Outra"}).json()["access_token"]
+    token = enroll(other, "outra@exemplo.test", "senha-forte-456", "Outra")
     other.headers["Authorization"] = "Bearer " + token
     assert other.get("/api/aml/alerts?status=all").json() == []
     assert other.get(f"/api/aml/cases/{case['id']}").status_code == 404
@@ -251,8 +264,7 @@ def test_tenant_isolation_across_aml_endpoints(client):
     case = client.post("/api/aml/cases", json={"alert_ids": [alerts[0]["id"]]}).json()
 
     other = TestClient(client.app)
-    token = other.post("/api/auth/register", json={"email": "iso@exemplo.test", "password": "senha-forte-789",
-                                                   "organization": "Outra"}).json()["access_token"]
+    token = enroll(other, "iso@exemplo.test", "senha-forte-789", "Outra")
     other.headers["Authorization"] = "Bearer " + token
 
     assert other.get("/api/aml/profile").json()["profile"] is None
