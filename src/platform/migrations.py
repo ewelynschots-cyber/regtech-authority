@@ -49,7 +49,12 @@ def pgfn_root_index(connection):
     pgfn.debts_by_root.create(connection, checkfirst=True)
 
 
-REVISIONS = (baseline, user_roles, official_sources, patrimonial_intelligence, pgfn_root_index)
+def mfa_revision(connection):
+    db.factors.create(connection, checkfirst=True)
+    connection.execute(db.sessions.delete())
+
+
+REVISIONS = (baseline, user_roles, official_sources, patrimonial_intelligence, pgfn_root_index, mfa_revision)
 
 
 def migrate(engine):
@@ -70,3 +75,4 @@ def migrate(engine):
             connection.execute(versions.insert().values(
                 revision=revision, applied_at=datetime.now(timezone.utc).isoformat()))
         return len(REVISIONS)
+

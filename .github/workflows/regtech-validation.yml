@@ -4,6 +4,7 @@ on:
     branches:
       - release/regtech-1-0-stabilization
       - release/regtech-1.0-rc1-20261229
+      - release/regtech-1.0-rc2-20261230
   pull_request:
     branches:
       - main

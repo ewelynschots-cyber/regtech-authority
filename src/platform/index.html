@@ -39,6 +39,11 @@ button,.module-nav button{min-height:44px}.module-nav{background:#faf8f2;border-
 <label for="password">Senha · mínimo de 12 caracteres</label><input id="password" type="password" autocomplete="current-password" required minlength="12" maxlength="128">
 <label for="organization">Nome da organização · apenas para cadastro</label><input id="organization" maxlength="120">
 <p class="muted">Saiba como seus dados são tratados na <a href="/privacidade">Política de Privacidade e Proteção de Dados</a>. Encarregada: Ewelyn Schots — pessoa física. Contato: <a href="mailto:contato@regtechauthority.com.br">contato@regtechauthority.com.br</a>.</p>
+<fieldset id="mfaBox" hidden><legend>Verificação em duas etapas</legend>
+<p id="mfaHelp"></p><code id="mfaSeed" style="overflow-wrap:anywhere"></code>
+<label for="mfaCode">Código do aplicativo ou de recuperação</label>
+<input id="mfaCode" autocomplete="one-time-code" maxlength="64">
+<button type="button" id="mfaCancel">Reiniciar acesso</button></fieldset>
 <button type="submit" value="login">Entrar</button><button type="submit" value="register" class="secondary">Criar organização</button></form></section>
 <section id="workspace" hidden>
 <p id="viewerNotice" class="notice" hidden>Perfil de leitura: você consulta históricos, relatórios e exportações e pode gerar o dossiê consolidado. Cadastros, consultas externas, análises e revisões ficam com analistas e administradores.</p>
@@ -150,7 +155,41 @@ function node(tag,text,className){const n=document.createElement(tag);n.textCont
 function reset(){resetAml();resetPatrimonial();resetSources();resetDossier();resetTeam();resetFinancial();resetCredits();resetAntifraud();resetDiligence();resetDocuments();resetCapital();resetDre();token='';selectedCompany=null;$('guide-module').removeAttribute('aria-current');$('guide-company').setAttribute('aria-current','step');selectedReport=null;offset=0;$('auth').hidden=false;$('workspace').hidden=true;$('logout').hidden=true;$('module-nav').hidden=true;$('company').hidden=true;$('report').hidden=true;for(const id of ['companies','history','reviews','evidence','checksum','findings','limitations','reportMeta','companyTitle'])$(id).replaceChildren();$('rationale').value='';}
 async function api(path,method='GET',data){const r=await fetch('/api'+path,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},...(data?{body:JSON.stringify(data)}:{})});if(!r.ok){let b={};try{b=await r.json();}catch{}if(r.status===401&&token)reset();throw Error(typeof b.detail==='string'?b.detail:Array.isArray(b.detail)?b.detail.map(x=>x.msg).slice(0,3).join(' · '):'Verifique os campos e tente novamente.');}return r.status===204?null:r.json();}
 async function run(button,work){message();button.disabled=true;try{await work();}catch(e){message(e.message);}finally{button.disabled=false;}}
-$('authForm').onsubmit=e=>{e.preventDefault();const button=e.submitter;run(button,async()=>{const register=button.value==='register';if(register&&$('organization').value.trim().length<2)throw Error('Informe o nome da organização.');const data=await api('/auth/'+button.value,'POST',{email:$('email').value,password:$('password').value,...(register?{organization:$('organization').value}:{})});token=data.access_token;$('password').value='';$('auth').hidden=true;$('workspace').hidden=false;$('logout').hidden=false;await openTeam();await loadCompanies();await openAml();});};
+let mfaTicket='';
+function clearFactor(){
+    mfaTicket='';$('mfaBox').hidden=true;$('mfaSeed').textContent='';
+    $('mfaCode').value='';$('mfaCode').required=false;
+    $('email').readOnly=false;$('password').readOnly=false;
+    document.querySelector('[value="register"]').hidden=false;
+}
+$('mfaCancel').onclick=()=>{clearFactor();$('password').value='';message();};
+$('authForm').onsubmit=e=>{
+    e.preventDefault();
+    const button=e.submitter;
+    run(button,async()=>{
+        const register=button.value==='register' && $('mfaBox').hidden;
+        if(register&&$('organization').value.trim().length<2)throw Error('Informe o nome da organização.');
+        const data=await api(register?'/auth/register':'/auth/login','POST',{
+            email:$('email').value,password:$('password').value,
+            ...(register?{organization:$('organization').value}:{ticket:mfaTicket,code:$('mfaCode').value.trim()})
+        });
+        if(data.mfa){
+            mfaTicket=data.ticket||'';
+            $('mfaHelp').textContent=data.mfa==='setup'
+              ?'No aplicativo autenticador, adicione uma conta por chave manual, baseada em tempo. Digite o código em até 5 minutos. Mantenha a chave em segredo.'
+              :'Digite o código atual do autenticador. Se perdeu o aparelho, use o código de recuperação para configurar outro.';
+            $('mfaSeed').textContent=data.secret||'';
+            $('mfaBox').hidden=false;$('mfaCode').value='';$('mfaCode').required=true;
+            $('email').readOnly=true;$('password').readOnly=true;
+            document.querySelector('[value="register"]').hidden=true;
+            $('mfaCode').focus();return;
+        }
+        clearFactor();$('password').value='';
+        if(data.recovery_code)window.prompt('Guarde este código de recuperação de uso único em local seguro. Ele só aparece agora.',data.recovery_code);
+        token=data.access_token;$('auth').hidden=true;$('workspace').hidden=false;$('logout').hidden=false;
+        await openTeam();await loadCompanies();await openAml();
+    });
+};
 $('logout').onclick=e=>run(e.target,async()=>{try{await api('/auth/logout','POST');}finally{reset();}});
 async function loadCompanies(){const rows=await api('/companies?offset='+offset+'&limit=10');$('companies').replaceChildren();if(!rows.length)$('companies').append(node('p','Nenhuma empresa nesta página.','muted'));for(const c of rows){const row=node('div','','row');row.append(node('strong',c.name),node('p',c.cnpj,'muted'));const b=node('button','Abrir análise','secondary');b.onclick=()=>run(b,()=>openCompany(c));row.append(b);$('companies').append(row);}$('previous').hidden=offset===0;$('next').hidden=rows.length<10;}
 $('previous').onclick=e=>run(e.target,async()=>{offset=Math.max(0,offset-10);await loadCompanies();});$('next').onclick=e=>run(e.target,async()=>{offset+=10;await loadCompanies();});
@@ -173,3 +212,4 @@ async function openReport(id){const r=await api('/reports/'+id);if(selectedCompa
 $('reviewForm').onsubmit=e=>{e.preventDefault();run(e.submitter,async()=>{const id=selectedReport.id;await api('/reports/'+id+'/reviews','POST',{decision:$('decision').value,rationale:$('rationale').value});await openReport(id);message('Revisão registrada no histórico.');});};
 $('export').onclick=()=>{const blob=new Blob([JSON.stringify(selectedReport,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='relatorio-'+selectedReport.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 </script><script src="/dre.js"></script><script src="/capital.js"></script><script src="/documents.js"></script><script src="/dfp-dre.js"></script><script src="/diligence.js"></script><script src="/antifraud.js"></script><script src="/financial.js"></script><script src="/credits.js"></script><script src="/dossier.js"></script><script src="/sources.js"></script><script src="/patrimonial.js"></script><script src="/users.js"></script><script src="/aml.js"></script></body></html>
+
