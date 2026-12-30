@@ -11,7 +11,7 @@ def brl(value):
     return 'R$ '+format(Decimal(value), ',.2f').replace(',', '_').replace('.', ',').replace('_', '.')
 
 
-VERSION = 'antifraud-v2'
+VERSION = 'antifraud-v3'
 CHECKS = {
     'operations': 'Capacidade operacional',
     'ownership': 'Controle societário e beneficiário final',
@@ -63,6 +63,11 @@ class Contract(Strict):
 
 class AntifraudInput(Strict):
     contract: Contract
+    ledger_csv: str = Field(default='',max_length=500000)
+    ledger_document: str = Field(default='',max_length=100)
+    nfe_xml: str = Field(default='',max_length=1000000)
+    external_check: bool = Field(default=False,strict=True)
+    extraction_id: str | None = Field(default=None,max_length=36)
     esc_operator: bool = False
     invoice_total: Money | None = None
     benchmark_total: Money | None = None
@@ -109,7 +114,7 @@ class FindingReview(Strict):
         return self
 
 
-def assess(data, company, sources, today):
+def assess(data, company, sources, today, integrated=None):
     findings, coverage, financial = [], [], None
 
     def flag(code, category, title, observed, action, source):
@@ -269,9 +274,11 @@ def assess(data, company, sources, today):
              data.operations.evidence.reference,
              'Verificar existência operacional, beneficiário final e entregas com fontes independentes.', 'operations')
 
+    if integrated:
+        findings.extend(integrated['checks'])
     counts = {kind:sum(f['category']==kind for f in findings) for kind in ('inconsistency','combined','gap','context')}
     status = 'Divergências para esclarecer' if counts['inconsistency'] or counts['combined'] else 'Informações a complementar' if counts['gap'] else 'Revisão humana necessária'
-    return {'esc_guidance': (
+    return {'integrated':integrated, 'esc_guidance': (
                 'ESC declarada como operadora. Pessoa obrigada pela Lei 9.613/1998, art. 9º, parágrafo único, V '
                 '(LC 167/2019, art. 11). Verificar recursos próprios, contraparte MEI, ME ou EPP e área de atuação '
                 '(art. 1º). Confirmar norma setorial e prazos antes de decidir sobre comunicação.'
@@ -286,3 +293,4 @@ def assess(data, company, sources, today):
                 'DRE, capital, endereço compartilhado e condição PEP não comprovam fraude. Caixa, balanço e origem de recursos exigem exame adicional.',
                 'Limite de idade é parâmetro operacional, sem validação estatística. Comparação contrato/receita não ajusta prazo contratual nem prova incapacidade.',
             ]}
+

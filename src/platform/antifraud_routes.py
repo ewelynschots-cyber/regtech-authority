@@ -1,5 +1,7 @@
 """Relatórios antifraude versionados, isolados por organização, com snapshots."""
 import hashlib
+import csv
+from src.platform import integrated
 import json
 from datetime import date
 from pathlib import Path
@@ -167,6 +169,20 @@ def register_antifraud_routes(app, engine, current_user, owned, event, uid, now,
 
     @app.post('/api/companies/{company_id}/antifraud', status_code=201)
     def create(company_id: str, data: AntifraudInput, user=Depends(current_user)):
+        with engine.connect() as conn:
+            company = owned(conn,db.companies,company_id,user)
+        external = []
+        if data.external_check:
+            if demo:
+                raise HTTPException(403,'Consultas externas desativadas na demonstração.')
+            targets = [company['cnpj']]
+            if data.contract.beneficiary_cnpj and data.contract.beneficiary_cnpj not in targets:
+                targets.append(data.contract.beneficiary_cnpj)
+            external = [integrated.registry(t) for t in targets]
+        try:
+            result = integrated.reconcile(data, company, external)
+        except (ValueError, csv.Error) as exc:
+            raise HTTPException(422, str(exc)[:200]) from exc
         with engine.begin() as c:
             company = owned(c, db.companies, company_id, user)
             documents, sources = {}, {}
@@ -196,9 +212,17 @@ def register_antifraud_routes(app, engine, current_user, owned, event, uid, now,
                     select(reviews).where(reviews.c.report_id==report_id, reviews.c.tenant_id==user['tenant_id'])
                     .order_by(reviews.c.created_at, reviews.c.id)).mappings()]
                 sources[key] = snapshot
-            inputs = {'company':company, 'request':data.model_dump(mode='json'), 'documents':documents,
+            if data.extraction_id:
+                extraction = owned(c,db.document_extractions,data.extraction_id,user)
+                doc = owned(c,db.documents,extraction['document_id'],user)
+                if doc['company_id'] != company_id or hashlib.sha256(doc['content']).hexdigest()!=extraction['document_sha256']:
+                    raise HTTPException(409,'Documento incompatível com a triagem.')
+                documents[doc['id']] = document_metadata(doc)
+                result['pdf'] = dict(id=data.extraction_id,document=doc['id'],sha256=doc['sha256'],
+                    candidates=json.loads(extraction['result_json']).get('operation',{}),page=json.loads(extraction['result_json'])['page'])
+            inputs = {'company':company, 'request':data.model_dump(mode='json',exclude={'ledger_csv','nfe_xml'}), 'documents':documents,
                       'sources':sources, 'assessed_on':date.today().isoformat(), 'demo':demo}
-            assessment = assess(data, company, sources, date.today())
+            assessment = assess(data, company, sources, date.today(), result)
             row = {'id':uid(), 'tenant_id':user['tenant_id'], 'company_id':company_id,
                    'created_by':user['id'], 'created_at':now(), 'input_json':canonical(inputs),
                    'assessment_json':canonical(assessment),
@@ -227,6 +251,7 @@ def register_antifraud_routes(app, engine, current_user, owned, event, uid, now,
             report['follow_up'] = {status: sum(state['status'] == status for state in report['finding_states'])
                                    for status in ('pending', 'explained', 'investigate')}
             report['investigation_plan'] = investigation_plan(c, report, report['finding_states'], user['tenant_id'])
+            report['executive_opinion'] = integrated.opinion(report)
             return report
 
     @app.get('/api/antifraud/{report_id}/export')

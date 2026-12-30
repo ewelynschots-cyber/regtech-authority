@@ -18,6 +18,7 @@ function afRender(){
     }
     ddInput(panel,'af-reference','Fontes, datas e documentos (mínimo de 10 caracteres se houver valores ou negativa)','').maxLength=500;
     root.append(panel);
+    afIntegrated(root);
     const purpose=ddInput(root,'af-purpose','Objeto da contratação (mínimo de 10 caracteres)');purpose.required=true;purpose.minLength=10;purpose.maxLength=2000;
     for(const [id,label,value] of [['value','Valor total do contrato (R$)',''],['advance','Adiantamento previsto (R$)','0']]){const el=ddInput(root,'af-'+id,label,value);el.required=true;el.inputMode='decimal';el.pattern='[0-9]+([,.][0-9]{1,2})?';el.title='Sem separador de milhares; até duas casas decimais.';}
     ddInput(root,'af-start','Início previsto do contrato','',null,'date').required=true;
@@ -41,6 +42,7 @@ function afRender(){
     }
 }
 function afRefreshDocuments(){
+    afPdfOptions();
     for(const key of Object.keys(afChecks)){
         const select=$('af-'+key+'-document');if(!select)continue;const value=select.value;
         select.replaceChildren(new Option('Sem PDF',''),...companyDocuments.map(d=>new Option(d.filename,d.id)));
@@ -67,6 +69,11 @@ $('afForm').onsubmit=e=>{e.preventDefault();run(e.submitter,async()=>{
         invoice_total:money('af-invoice'),benchmark_total:money('af-benchmark'),comparison_reference:$('af-reference').value.trim()});
     for(const key of Object.keys(afChecks))payload[key]={status:$('af-'+key+'-status').value,evidence:ddEvidenceValue('af-'+key),checked_on:$('af-'+key+'-date').value||null,independent:$('af-'+key+'-independent').checked};
     for(const key of Object.keys(afKinds))payload[key+'_id']=$('af-source-'+key).value||null;
+    payload.ledger_document=$('af-docref').value.trim();
+    payload.external_check=$('af-external').checked;
+    payload.extraction_id=$('af-candidates').dataset.extraction||null;
+    [payload.ledger_csv,payload.nfe_xml]=await Promise.all([afText('af-book',500000),afText('af-xml',1000000)]);
+    if(generation!==afGeneration||selectedCompany?.id!==id)return;
     const r=await api('/companies/'+id+'/antifraud','POST',payload);if(selectedCompany?.id!==id||generation!==afGeneration)return;
     afOffset=0;await afLoadHistory();await afOpen(r.id);message('Triagem antifraude preservada. Examine sinais, fontes e pendências; não há aprovação automática.');
 });};
@@ -82,6 +89,7 @@ async function afOpen(id){
     afReport=r;$('afResult').hidden=false;const root=$('afResults'),a=r.assessment;root.replaceChildren();
     root.append(node('h3','Resultado original: '+a.status),node('p',(r.input.demo?'DEMONSTRAÇÃO FICTÍCIA · ':'')+new Date(r.created_at).toLocaleString('pt-BR')),
         node('p',r.input.request.contract.purpose),node('p','Contrato: '+brl(r.input.request.contract.value)+' · Adiantamento: '+brl(r.input.request.contract.advance)+' · '+r.input.request.contract.start+' a '+r.input.request.contract.end));
+    afSummary(root,r);
     const labels={inconsistency:'Divergências',combined:'Sinais combinados',gap:'Pendências',context:'Contexto'};
     root.append(node('p',Object.entries(labels).map(([k,v])=>v+': '+a.counts[k]).join(' · '),'notice'));
     if(a.esc_guidance)root.append(node('p',a.esc_guidance));
@@ -146,7 +154,7 @@ async function afOpen(id){
         for(const f of findings){const box=node('section','','row');box.append(node('h3',f.title));
             if(Array.isArray(f.observed)){for(const item of f.observed)box.append(node('p',item.account?'Período '+item.period+' · Conta '+item.account+' · Diferença '+brl(item.difference):item.message||'Movimento '+(item.change_index+1)+' requer conferência no histórico de capital.'));}
             else box.append(node('p',f.observed));
-            box.append(node('p','Próxima ação: '+f.action),node('small','Fonte: '+({...afChecks,...afKinds,contract:'Contexto do contrato','diligence.registry':'Consulta cadastral preservada'})[f.source]));afFindingControls(box,r,a.findings.indexOf(f));root.append(box);}
+            box.append(node('p','Próxima ação: '+f.action),node('small','Fonte: '+({...afChecks,...afKinds,integrated:'Conciliação integrada',contract:'Contexto do contrato','diligence.registry':'Consulta cadastral preservada'})[f.source]));afFindingControls(box,r,a.findings.indexOf(f));root.append(box);}
     }
     root.append(node('h3','Limites da triagem'));for(const text of a.limitations)root.append(node('p',text,'muted'));
     $('afEvidence').textContent=JSON.stringify(r.input,null,2);$('afHash').textContent='SHA-256 de entradas e resultado: '+r.evidence_sha256;
@@ -189,3 +197,104 @@ function afFindingControls(box,report,index){
     box.append(history);
 }
 
+function afIntegrated(root){
+    const box=node('fieldset','');root.append(box);
+    box.append(node('legend','Conciliação contábil, fiscal e documental'));
+    box.append(node('p','Use arquivos UTF-8 da mesma operação. O relatório guarda o resultado e o hash do texto processado. Preserve os originais.','muted'));
+    const book=ddInput(box,'af-book','Diário CSV · até 5.000 linhas','',null,'file');book.accept='.csv';
+    const model=node('button','Baixar modelo de diário','secondary');model.type='button';
+    model.onclick=()=>downloadDre('entry_id,date,account,debit,credit,counterparty,document_id\n','diario.csv','text/csv');
+    box.append(model,node('p','Use ponto decimal, data AAAA-MM-DD e apenas as partidas de reconhecimento inicial, sem baixas ou estornos.','muted'));
+    ddInput(box,'af-docref','document_id do lançamento a conciliar').maxLength=100;
+    ddInput(box,'af-xml','NF-e · XML de uma nota','',null,'file').accept='.xml';
+    const pdf=ddInput(box,'af-pdf','PDF já preservado na empresa','',{'':'Selecione um PDF'});
+    afPdfOptions();
+    const page=ddInput(box,'af-page','Página a extrair','1',null,'number');page.min=1;page.max=300;
+    const read=node('button','Ler página e sugerir valores','secondary');read.type='button';
+    const output=node('div','');
+    const reset=()=>{output.replaceChildren();delete output.dataset.extraction;};
+    output.id='af-candidates';pdf.onchange=page.oninput=reset;
+    read.onclick=()=>run(read,async()=>{
+        if(!pdf.value||!page.value||!page.checkValidity())throw Error('Selecione o PDF e uma página válida.');
+        const source=pdf.value,number=page.value;reset();
+        const r=await api('/documents/'+source+'/extract?page='+number,'POST');
+        if(!box.isConnected||source!==pdf.value||number!==page.value)return;
+        output.dataset.extraction=r.id;
+        const fields=r.result.operation||{};
+        output.append(node('p',Object.keys(fields).length?'Confira cada sugestão antes de aplicar.':'Nenhum campo reconhecido nesta página. Verifique o original.','notice'));
+        const map={invoice:['Fatura','invoice'],contract:['Contrato','value'],advance:['Adiantamento','advance'],benchmark:['Cotação','benchmark']};
+        for(const [key,values] of Object.entries(fields)){
+            if(!map[key]){output.append(node('p',(key==='dates'?'Datas':'CNPJs')+' · '+values.join(', ')));continue;}
+            for(const value of values){
+                const apply=node('button','Usar '+map[key][0]+' · '+brl(value),'secondary');apply.type='button';
+                apply.onclick=()=>{$('af-'+map[key][1]).value=value;
+                    if(!$('af-reference').value)$('af-reference').value='PDF '+pdf.selectedOptions[0].text+' · página '+number;
+                    apply.textContent='Aplicado · '+map[key][0]+' · '+brl(value);};
+                output.append(apply);
+            }
+        }
+    });
+    box.append(read,output);
+    const external=ddInput(box,'af-external','Consultar CNPJá ao gerar a triagem. Enviar CNPJ da contratada e do beneficiário, se informado.','',null,'checkbox');
+    external.style.width='auto';
+}
+function afPdfOptions(){
+    const pdf=$('af-pdf');if(!pdf)return;
+    const value=pdf.value;
+    pdf.replaceChildren(new Option('Selecione um PDF',''),...companyDocuments.map(d=>new Option(d.filename,d.id)));
+    pdf.value=value;if(!pdf.value&&pdf.onchange)pdf.onchange();
+}
+async function afText(id,limit){
+    const file=$(id).files[0];if(!file)return '';
+    if(file.size>limit)throw Error('Arquivo acima do limite de '+limit+' bytes.');
+    const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+    if(!text.trim())throw Error('Arquivo vazio.');return text;
+}
+function afSummary(root,r){
+    const opinion=r.executive_opinion,detail=r.assessment.integrated;
+    if(!opinion)return;
+    const box=node('section','','row');
+    box.append(node('h3','Parecer executivo · minuta'),node('strong',opinion.recommendation),
+        node('p',opinion.open_findings+' sinais em aberto · '+opinion.active_alerts+' alertas PLD/FT · '+opinion.profile_matches+' coincidências cadastrais · '+opinion.network_links+' vínculos na rede'),
+        node('p',opinion.limits,'muted'));
+    if(opinion.reasons.length)box.append(dossierTable(['Fundamento','Providência'],opinion.reasons.map(x=>[x.title,x.action])));
+    if(detail){
+        const l=detail.ledger,n=detail.nfe;
+        if(l){
+            box.append(node('h3','Diário · '+l.document),node('p',l.entries+' lançamentos no arquivo · '+l.matching_entries.length+' vinculados. Débitos '+brl(l.debit)+' · Créditos '+brl(l.credit)));
+            if(l.findings.length)box.append(dossierTable(['Lançamento','Diferença'],l.findings.slice(0,50).map(f=>[f.entry_id,brl(f.difference)])));
+        }
+        if(n){
+            const fmt=v=>v===null?'Sem dados':brl(v);
+            box.append(node('h3','NF-e '+n.number+' · '+n.date),node('p','Emitente '+n.issuer+' · '+brl(n.total)),
+                dossierTable(['Campo','Soma dos itens','Total informado','Diferença'],Object.entries(n.checks).map(([k,x])=>[k,fmt(x.items),fmt(x.declared),fmt(x.difference)])));
+        }
+        if(detail.pdf)box.append(node('p','Extração vinculada · página '+detail.pdf.page+' · '+detail.pdf.id));
+        for(const item of detail.registry)box.append(node('p','CNPJá · '+item.cnpj+' · '+(item.available?item.name+' · '+item.status:item.message)));
+        if(n||l)for(const note of detail.limits)box.append(node('p',note,'muted'));
+    }
+    const sources=Object.entries(r.input.sources).filter(([,v])=>v).map(([k,v])=>afKinds[k]+' · '+v.id+' · '+v.evidence_sha256);
+    const plan=r.investigation_plan;
+    const scope=r.input.request.contract;
+    const financial=r.assessment.financial_context;
+    if(financial)sources.push('DRE '+financial.start+' a '+financial.end+' · receita líquida '+brl(financial.net_revenue)+' · resultado '+brl(financial.net_profit));
+    if(detail?.ledger)sources.push('Diário CSV · '+detail.ledger.sha256);
+    if(detail?.nfe)sources.push('NF-e XML · '+detail.nfe.sha256);
+    if(detail?.pdf)sources.push('PDF · '+detail.pdf.sha256);
+    for(const x of detail?.registry||[])sources.push(x.url+' · '+x.checked_at+' · '+(x.sha256||'indisponível'));
+    for(const x of plan.alerts)sources.push('PLD/FT · '+x.label+' · '+x.id+' · '+x.sha256);
+    const rel=plan.beneficiary?.relationships;
+    if(rel){
+        for(const x of rel.matches)sources.push(x.title+' · '+(x.roles||[]).join(' / '));
+        for(const x of rel.networks)sources.push('Rede '+x.id+' · '+x.links.map(v=>v.title).join(', '));
+        sources.push(...rel.warnings);
+    }
+    const button=node('button','Baixar parecer executivo','secondary');button.type='button';
+    button.onclick=()=>downloadDre([r.input.company.name,r.input.company.cnpj,'Relatório '+r.id,r.evidence_sha256,
+        new Date().toISOString(),scope.purpose+' · contrato '+brl(scope.value)+' · adiantamento '+brl(scope.advance),
+        box.innerText.replace('Baixar parecer executivo',''),
+        ...opinion.reasons.map(o=>o.title+' ['+o.source+'] '+(typeof o.observed==='string'?o.observed:JSON.stringify(o.observed))+' — '+o.action),
+        'Fontes e limitações',...sources,...r.assessment.limitations,
+        ...r.reviews.map(v=>v.input.rationale+' · '+v.input.evidence_reference)].join('\n\n'),'parecer-'+r.id+'.txt','text/plain;charset=utf-8');
+    box.append(button);root.append(box);
+}
